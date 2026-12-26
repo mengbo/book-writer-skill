@@ -134,3 +134,22 @@ Other defaults: a print PDF at the genre's usual trim size (`print_layout.md`); 
 - Reedsy, word counts by genre: https://reedsy.com/blog/how-many-words-in-a-book/
 - Reedsy, novella length: https://reedsy.com/blog/word-count-novella-short-story-length/
 - Lee et al., CoAuthor (CHI 2022), writer agency with AI assistance: https://arxiv.org/abs/2201.06796
+
+## Chinese requests
+
+Chinese authors write just as briefly. Common phrases and the level of edit they usually mean:
+
+| What they say | What it means | Default |
+|---|---|---|
+| 太拖了 / 节奏太慢 | Pacing pass: cut or merge scenes and paragraphs | Structural, not just line edits |
+| 精简一点 / 砍一砍 | Tighten prose; remove redundancy | Light edit, keep the plot |
+| 润色一下 | Polish: wording, rhythm, punctuation | Sentence-level edit |
+| 去 AI 味 / 太像 AI 了 | Humanizing pass (`references/chinese_humanizing_prose.md`) | Audit first, then the smallest useful edits |
+| 加一点细节 / 写细一点 | Add sensory detail or action beats | Do not add new events |
+| 接下去写 / 继续写 | Continue from the last chapter and memory bank | Draft the next chapter |
+| 像上次那样 | Match the previous chapter's style and decisions | Read the style guide and last chapter |
+| 能打印吗 / 排一下版 | Build a print PDF (`export pdf`, `--trim`) | Settle trim and style first |
+| 帮我想个书名 / 简介 | Title, blurb, or synopsis | Use the publishing toolkit, Chinese templates |
+| 帮我看看这章 | Review the chapter | Run audit and checklist, report in Chinese |
+
+Answer in Chinese. When the request is ambiguous between a line edit and a structural change, do the smaller one first and say what a larger change would involve.

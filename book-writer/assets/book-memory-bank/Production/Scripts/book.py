@@ -9,6 +9,7 @@ Commands:
     audit [chapters]     Find AI-sounding patterns (for example: audit 3 7)
     voice FILE [FILE]    Learn the author's style from their own writing
     continuity           Check the story against the continuity ledger
+    proofread            Check Chinese copy-editing basics (punctuation, brackets, typos)
     lint                 Run Vale and Harper if they are installed
     export [docx|epub|pdf|all] [--draft]   Build the finished book
 
@@ -33,6 +34,7 @@ sys.dont_write_bytecode = True  # local imports must not leave a __pycache__ in 
 import ledger
 import rules_zh
 import textstats
+import zh_lint
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT = SCRIPT_DIR.parents[2]
@@ -948,6 +950,58 @@ def command_continuity(_args):
     return 1 if errors else 0
 
 
+def command_proofread(args):
+    chapters = select_chapters(args.chapters)
+    if not chapters:
+        raise BookError("No chapters found yet. Add a file such as Chapters/Chapter01.md.")
+    entries = []
+    for key, path in chapters.items():
+        text = read_text(path)
+        language = textstats.language(text)
+        if language != "zh":
+            entries.append({"chapter": label(key), "language": language, "skipped": True})
+            continue
+        findings = zh_lint.check_text(text)
+        entries.append({"chapter": label(key), "display": zh_label(key), "language": language,
+                        "units": word_count(text), "findings": findings,
+                        "machine_error_rate": zh_lint.error_rate(findings, text)})
+    checked = [entry for entry in entries if not entry.get("skipped")]
+    total_units = sum(entry["units"] for entry in checked)
+    fixes = sum(item["count"] for entry in checked for item in entry["findings"] if item["level"] == "FIX")
+    reviews = sum(item["count"] for entry in checked for item in entry["findings"] if item["level"] == "REVIEW")
+    total_rate = round(fixes * 10000 / (total_units or 1), 1)
+    if args.json:
+        print(json.dumps({"chapters": entries,
+                          "summary": {"units": total_units, "fix": fixes, "review": reviews,
+                                      "machine_error_rate": total_rate}},
+                         ensure_ascii=False, indent=2))
+        return 0
+    if not checked:
+        print("没有中文章节，未做校对。")
+        return 0
+    print(f"中文校对：{len(checked)} 章，{total_units:,} 字")
+    print("只列出可机检的问题，不是官方质检结论，也不替代三审三校。")
+    print(f"\n摘要：{fixes} 处需修改，{reviews} 处可留意；可机检差错率 {total_rate} / 万字")
+    for entry in entries:
+        if entry.get("skipped"):
+            print(f"\n{entry['chapter']}：非中文（{entry['language']}），跳过校对。")
+            continue
+        if not entry["findings"]:
+            continue
+        print(f"\n{entry['display']}（{entry['units']:,} 字）")
+        for finding in sorted(entry["findings"], key=lambda item: item["level"]):
+            level = "需修改" if finding["level"] == "FIX" else "可留意"
+            print(f"  {level}  {finding['title']}：{finding['detail']}")
+            print(f"          {finding['fix']}")
+            for hit in finding["hits"][:5]:
+                print(f"          行 {hit['line']}：{hit['quote']}")
+            if len(finding["hits"]) > 5:
+                print(f"          另有 {len(finding['hits']) - 5} 处")
+    if not fixes and not reviews:
+        print("\n没有发现可机检的问题。")
+    return 0
+
+
 # ---------------------------------------------------------------- Check, doctor, lint
 
 
@@ -1270,6 +1324,10 @@ def main(argv=None):
     voice.add_argument("files", nargs="+", help="text or Markdown files the author wrote")
     voice.set_defaults(run=command_voice)
     commands.add_parser("continuity", help="check the continuity ledger").set_defaults(run=command_continuity)
+    proofread = commands.add_parser("proofread", help="check Chinese copy-editing basics")
+    proofread.add_argument("chapters", nargs="*", help="chapter numbers, or 第三章 (default: all)")
+    proofread.add_argument("--json", action="store_true", help="print JSON for other tools")
+    proofread.set_defaults(run=command_proofread)
     commands.add_parser("lint", help="run Vale and Harper if installed").set_defaults(run=command_lint)
     export = commands.add_parser("export", help="build Word, EPUB and print PDF files")
     export.add_argument("format", nargs="?", choices=["docx", "epub", "pdf", "all"], default="docx")

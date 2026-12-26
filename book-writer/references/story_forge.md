@@ -327,3 +327,5 @@ Once the Forge has run and the memory bank files exist:
 - **Do not run the Forge again**, ever, in any session.
 - **Do not ask any of these setup questions** in future sessions.
 - In all future sessions: silently read memory bank files and assist with the current task.
+
+**Language.** Ask every question in the author's language. If the author writes in Chinese, run the conversation in Simplified Chinese and record answers in the memory bank in Chinese (with the language code `zh-CN` in `**Language**`).

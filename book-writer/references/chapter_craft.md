@@ -164,3 +164,20 @@ Every book should have one-liners worth highlighting. Aim for 1–2 per chapter:
 - Distill a complex idea into a single memorable sentence
 - Frame it as a standalone truth, not dependent on surrounding text
 - These become social shares, back-cover quotes, and word-of-mouth fuel
+
+---
+
+## Chinese manuscripts — 字数目标
+
+`book.py` measures Chinese in 字 (Han characters + CJK punctuation + Latin words). These are starting ranges; confirm the targets with the author and the platform (web-fiction platforms set their own chapter lengths).
+
+| Kind | Chapter length (字) |
+|---|---|
+| Non-fiction | 4,000–8,000 字 |
+| Literary / genre fiction | 3,000–6,000 字 |
+| Web fiction (网文) | 2,000–4,000 字, one or two updates a day |
+| Short book / MVB | 3,000–5,000 字 |
+| Children's chapter book (8–12) | 1,000–3,000 字 |
+| Picture book (2–7) | see `references/chinese_genres.md` |
+
+Variation matters more than the average: let some chapters run short and punchy and others go deep. The Chinese rhythm limits in `book.py` assume book-length chapters; see `references/chinese_genres.md` for genre profiles.

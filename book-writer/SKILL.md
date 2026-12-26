@@ -16,6 +16,7 @@ description: |
  - Writing study guides, exam notes, revision guides, or textbooks from a syllabus, with past question indexes and labelled diagrams
  - Laying out a printed book for any genre: trim size, margins, chapter openers, running heads, figures, and a page-fill check
  - Any request involving book chapters, manuscripts, or story development
+ - 中文写书：写小说、非虚构、传记、童书、教材、网络小说；大纲、章节、润色、去 AI 味、连续性检查、校对、导出 Word / EPUB / PDF
 
  Provides specialized guidelines to write like a master author while maintaining an automated book memory bank to preserve context across sessions. Includes children's book writing, parallel chapter workflows, and multi-genre support.
 ---
@@ -42,6 +43,10 @@ This skill has many reference files. Do NOT pre-load them all. Use **lazy loadin
 | `references/parallel_workflows.md` | Only for parallel outlining or review |
 | `references/punctuation_guide.md` | Running a punctuation pass or prose polish |
 | `references/humanizing_prose.md` | Drafting, polishing, or removing AI-sounding patterns |
+| `references/chinese_punctuation_guide.md` | Chinese manuscripts: punctuation, numbers, mixed Chinese-English text |
+| `references/chinese_humanizing_prose.md` | Chinese manuscripts: de-AI pass, clichés, AI-sounding prose |
+| `references/chinese_publishing.md` | Chinese submissions, publishing workflow, AI-content labelling rules |
+| `references/chinese_genres.md` | Chinese genre conventions: web fiction, chapter novels, children's books, study guides |
 | `references/cold_reader.md` | Running a cold read on an important chapter |
 | `references/spinoff_guide.md` | Only for spinoff projects |
 | `references/opening_chapter_checklist.md` | Only when reviewing Chapter 1 |
@@ -68,7 +73,7 @@ This skill has many reference files. Do NOT pre-load them all. Use **lazy loadin
 
 **File names.** Use `Chapters/Prologue.md`, `Chapters/Chapter01.md`, `Chapters/Interlude01.md` (read after Chapter 1), and `Chapters/Epilogue.md`. Use `Outlines/Chapter_Outlines/Chapter01_Outline.md` for outlines. Keep chapter file names in ASCII: Chinese names such as `第三章.md` are reported as unrecognised, not read.
 
-**Chinese manuscripts.** Write the continuity ledger in Chinese and start from `assets/book-memory-bank/Core/Templates/continuity_ledger_zh.md`; its section and column headings (人物 / 承诺 / 秘密 / 事实, 姓名 / 死于 / 埋于 / 兑于 / 得知于 / 对象 / 属性 / 值 / 自) are recognised by `book.py`, and chapter references accept `第 3 章` or `第三章`. `book.py audit` has a Chinese rule set (79 rules, report in Chinese): book-prose limits by default, and tighter web-fiction limits when the brief's Genre names a web genre such as 玄幻, 仙侠 or 言情. Audit hits are prompts to read, not proof of AI writing. A language without a rule set is reported as not checked, never as clean.
+**Chinese manuscripts.** Write the continuity ledger in Chinese and start from `assets/book-memory-bank/Core/Templates/continuity_ledger_zh.md`; its section and column headings (人物 / 承诺 / 秘密 / 事实, 姓名 / 死于 / 埋于 / 兑于 / 得知于 / 对象 / 属性 / 值 / 自) are recognised by `book.py`, and chapter references accept `第 3 章` or `第三章`. `book.py audit` has a Chinese rule set (79 rules, report in Chinese): book-prose limits by default, and tighter web-fiction limits when the brief's Genre names a web genre such as 玄幻, 仙侠 or 言情. `book.py proofread` checks Chinese copy-editing basics. For Chinese books read `references/chinese_punctuation_guide.md`, `references/chinese_humanizing_prose.md`, `references/chinese_genres.md`, and `references/chinese_publishing.md` (submission, publishing workflow, AI-content labelling); the Chinese sections appended to the other references apply too. Write to the author in Chinese, with mainland punctuation (。，、；：“”《》——……) and 全角 forms. Audit hits are prompts to read, not proof of AI writing. A language without a rule set is reported as not checked, never as clean.
 
 **Protect the author's text.** Before overwriting an existing chapter, copy it to a new `Revisions/<YYYY-MM-DD_HHMMSS>/` folder. If that folder already exists, add `-2`, `-3`, and so on. Never overwrite a snapshot or store old versions in `Chapters/`. After saving, summarize what changed and name the snapshot so the author can restore it.
 
@@ -87,6 +92,7 @@ python3 book-memory-bank/Production/Scripts/book.py check
 | `audit 3` | Audit Chapter 3 for AI-sounding patterns |
 | `voice sample.md` | Learn the author's style from their own writing |
 | `continuity` | Compare the chapters with `Core/continuity_ledger.md` |
+| `proofread` | Check Chinese copy-editing basics (punctuation, brackets, common typos) |
 | `lint` | Run Vale and Harper if installed |
 | `export docx`, `epub`, `pdf`, or `all` | Build the book. Add `--draft` to allow research flags. For `pdf`, add `--trim 6x9`, `--style nonfiction` or `--recto` |
 

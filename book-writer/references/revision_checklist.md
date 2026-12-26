@@ -199,3 +199,17 @@ When requested, the AI can execute highly focused revision passes on a chapter i
 ### 4. Tension & Pacing Pass
 - **Focus:** Sentence length and structural pacing.
 - **Goal:** Make action scenes shorter and more visceral; give emotional scenes more breathing room and silence.
+
+---
+
+## Chinese pass names
+
+When reporting to a Chinese author, these are the usual names for the specialized passes:
+
+| Pass | 中文名 |
+|---|---|
+| Dialogue Pass | 对白润色 |
+| Sensory Pass | 感官细节 |
+| Prose Polish | 文字打磨 |
+| Tension & Pacing | 张力与节奏 |
+| Line edit / proofread | 校对（可先跑 `book.py proofread`） |

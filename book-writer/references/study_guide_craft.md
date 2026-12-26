@@ -117,3 +117,15 @@ Readers print these books and revise from paper. Follow `print_layout.md`, which
 ## 8. Propose Big Changes Side by Side
 
 For a restyle or redesign, build the new version on a separate branch or folder and give the author both PDFs to compare. Merge only after they choose. Keep a copy of the old PDF until the new one is accepted.
+
+---
+
+## Chinese study guides, exam notes and textbooks
+
+The English sections above assume a UK-style syllabus and past-paper index. For Chinese (mainland) materials:
+
+- **Settle the scope first:** 学段, 学科, 教材版本, 课程标准 or 考试大纲, 考试时间 and 题型. Never assume a full textbook when the reader asked for notes.
+- **Structure:** 学习目标 → 知识梳理 → 典型例题 → 分层练习 → 易错点 → 小结. Every topic starts on a new page in the PDF (see `print_layout.md` and the study-notes template).
+- **Questions:** mark each as 真题 (with year and region) or 原创. Never invent past questions, years or statistics; when unsure, ask the author or mark `[NEED RESEARCH]`.
+- **Diagrams:** plan labels first (`illustration_workflow.md`), keep figures with their answers.
+- **Rules:** Chinese rules apply as for non-fiction, but teaching connectives such as 以下 / 综上 are normal in study guides — add them to `audit_ignore.txt` if the author uses them habitually.

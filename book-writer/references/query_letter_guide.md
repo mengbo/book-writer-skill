@@ -103,3 +103,9 @@ Help the author identify which parts were AI-generated, but leave the disclosure
 
 ## Integration Notes for the AI
 *When the user says "write a query letter", "generate a blurb", "write a synopsis", or "create a logline", read `Core/projectbrief.md`, `Core/story_structure.md`, `Core/world_and_characters.md`, and `Outlines/Master_Outline.md` first, then follow the template for the requested format. Do not invent plot points not in the memory bank. Each output should feel like it was written by the author, not a generic AI — match the established tone from `Style/style_guide.md`.*
+
+---
+
+## Chinese submissions
+
+For Simplified Chinese books use `references/chinese_publishing.md` for the typical submission package (选题申报表, 内容简介 200–300 字, 作者简介, 样章 3000–5000 字, 同类书比较), the publishing workflow, and the AI-content labelling rules. Keep this file's rule that nothing may be invented. Leave the AI-disclosure decision to the author.
