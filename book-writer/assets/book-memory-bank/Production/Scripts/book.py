@@ -29,6 +29,9 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # importing textstats must not leave a __pycache__ in the author's project
+import textstats
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT = SCRIPT_DIR.parents[2]
 CHAPTERS = PROJECT / "Chapters"
@@ -39,16 +42,28 @@ BASELINE = BANK / "Style" / "voice_baseline.json"
 IGNORE = BANK / "Style" / "audit_ignore.txt"
 LEDGER = BANK / "Core" / "continuity_ledger.md"
 FLAG = "[NEED RESEARCH"
-MIN_SAMPLE_WORDS = 300
-GOOD_SAMPLE_WORDS = 1500
 
+# Languages the audit has a rule set for. A chapter in any other language is
+# reported as not checked, never as clean.
+RULE_LANGUAGES = {"en"}
+UNIT_LABEL = {"en": "words", "zh": "字", "ja": "字", "ko": "字"}
+LANGUAGE_NAME = {"en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어"}
+MIN_SAMPLE_UNITS = {"en": 300, "zh": 800, "ja": 800, "ko": 800}
+GOOD_SAMPLE_UNITS = {"en": 1500, "zh": 3000, "ja": 3000, "ko": 3000}
+
+# Latin-script words, for the English-only checks further down. Chinese text is
+# counted per character in textstats.units().
 WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
-ABBREVIATIONS = re.compile(r"\b(Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc)\.")
 
 
 # ---------------------------------------------------------------- Chapters
 
 RETIRED = re.compile(r"^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*)([\s_.-]*\d+)?$")
+# Chinese chapter names are not recognised. They are reported instead of skipped.
+CJK_CHAPTER = re.compile(
+    "^(?:第[零〇一二两三四五六七八九十百千万\\d]+[章回节]|序章|序言|楔子|尾声|后记|终章|间章|幕间|插章)"
+)
+NONE_REFERENCES = {"-", "—", "–", "none", "n/a", "tbd", "open", "无", "未", "待定", "未定", "暂无"}
 
 
 class BookError(Exception):
@@ -88,15 +103,23 @@ def label(key):
 
 def parse_reference(text):
     text = (text or "").strip().lower().strip("*")
-    if not text or text in {"-", "—", "–", "none", "n/a", "tbd", "open"}:
+    if not text or text in NONE_REFERENCES:
         return None
-    if text.startswith("prologue"):
+    if text.startswith("prologue") or re.match(r"^(?:序章|序言|楔子|序)", text):
         return (0, 0, 0)
-    if text.startswith("epilogue"):
+    if text.startswith("epilogue") or re.match(r"^(?:尾声|后记|终章|结局|尾章)", text):
         return (2, 0, 0)
-    match = re.match(r"^interlude\s*(\d+)", text)
+    match = re.match(r"^interlude\s*(\d+)", text) or re.match(r"^(?:间章|幕间|插章)\s*(\d+)", text)
     if match:
         return (1, int(match.group(1)), 1)
+    match = re.match(r"^第\s*(\d+)\s*[章回节]", text)
+    if match:
+        return (1, int(match.group(1)), 0)
+    match = re.match(r"^第([零〇一二两三四五六七八九十百千万]+)[章回节]", text)
+    if match:
+        number = textstats.chinese_number(match.group(1))
+        if number:
+            return (1, number, 0)
     match = re.match(r"^(?:chapter|ch\.?)?\s*(\d+)", text)
     if match:
         return (1, int(match.group(1)), 0)
@@ -106,14 +129,22 @@ def parse_reference(text):
 def book_chapters():
     if not CHAPTERS.is_dir():
         raise BookError(f"No Chapters folder found at {CHAPTERS}")
-    found = {}
+    found, unreadable = {}, []
     for path in sorted(CHAPTERS.glob("*.md")):
         key = chapter_key(path.stem)
-        if key is None or key == "retired":
+        if key is None:
+            if CJK_CHAPTER.match(path.stem):
+                unreadable.append(path.name)
+            continue
+        if key == "retired":
             continue
         if key in found:
             raise BookError(f"Two files claim {label(key)}: {found[key].name} and {path.name}")
         found[key] = path
+    if unreadable:
+        raise BookError("These chapter file names are not recognised: " + ", ".join(unreadable) +
+                        ". Rename them to Chapter01.md, Prologue.md, Interlude01.md or Epilogue.md."
+                        " Chapter file names stay in ASCII so every script reads them the same way.")
     return dict(sorted(found.items()))
 
 
@@ -155,31 +186,7 @@ class Paragraph:
 
 def split_dialogue(text):
     """Returns narration and dialogue as same-length strings, blanking the other."""
-    spans = []
-    start = None
-    for index, char in enumerate(text):
-        if start is None and char in '“"':
-            start = index
-        elif start is not None and char in '”"':
-            spans.append((start, index + 1))
-            start = None
-    if start is not None:
-        spans.append((start, len(text)))
-    if not spans:
-        pattern = r"(?:(?<=^)|(?<=[\s(]))[‘'](?=\S).+?[’'](?=[\s.,!?;:)]|$)"
-        spans = [match.span() for match in re.finditer(pattern, text, flags=re.S)]
-
-    def blank(segment):
-        return re.sub(r"[^\n]", " ", segment)
-
-    narration, dialogue, cursor = [], [], 0
-    for begin, end in spans:
-        narration += [text[cursor:begin], blank(text[begin:end])]
-        dialogue += [blank(text[cursor:begin]), text[begin:end]]
-        cursor = end
-    narration.append(text[cursor:])
-    dialogue.append(blank(text[cursor:]))
-    return "".join(narration), "".join(dialogue)
+    return textstats.split_dialogue(text)
 
 
 def parse_prose(text):
@@ -230,13 +237,12 @@ def parse_prose(text):
 
 
 def word_count(text):
-    return len(WORD.findall(text))
+    """Words for Latin scripts, characters (字) for Chinese. See textstats.units."""
+    return textstats.units(text)
 
 
 def sentences(text):
-    protected = ABBREVIATIONS.sub(lambda m: m.group(1) + "·", text)
-    found = re.findall(r"[^.!?…]+(?:[.!?…]+[\"”’')]*|$)", protected)
-    return [item.strip().replace("·", ".") for item in found if WORD.search(item)]
+    return textstats.sentences(text)
 
 
 def snippet(text, begin, end, width=42):
@@ -407,7 +413,12 @@ def sentence_variation(paragraphs):
 def audit_chapter(key, path, baseline, ignores):
     paragraphs = parse_prose(read_text(path))
     words = sum(word_count(item.text) for item in paragraphs)
+    language = textstats.language("\n".join(item.text for item in paragraphs))
     findings = []
+    if language not in RULE_LANGUAGES:
+        # English rules on Chinese text give false hits and false clean bills.
+        return {"chapter": label(key), "words": words, "language": language, "findings": findings,
+                "paragraphs": paragraphs}
     per_thousand = 1000 / (words or 1)
 
     def add(rule_id, level, title, count, detail, fix, hits):
@@ -466,7 +477,8 @@ def audit_chapter(key, path, baseline, ignores):
         add("anaphora", "REVIEW", "Repeated sentence openings", len(runs), f"{len(runs)} runs",
             "Keep one deliberate run per chapter and vary the rest.", runs)
 
-    return {"chapter": label(key), "words": words, "findings": findings, "paragraphs": paragraphs}
+    return {"chapter": label(key), "words": words, "language": language, "findings": findings,
+            "paragraphs": paragraphs}
 
 
 def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
@@ -491,22 +503,23 @@ def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
 
 def book_findings(results, ignores):
     notes = []
-    if len(results) >= 4:
-        lengths = [item["words"] for item in results]
+    checked = [item for item in results if item["language"] in RULE_LANGUAGES]
+    if len(checked) >= 4:
+        lengths = [item["words"] for item in checked]
         if statistics.mean(lengths):
             variation = statistics.pstdev(lengths) / statistics.mean(lengths)
             if variation < 0.2 and "chapter_length" not in ignores:
                 notes.append("Chapters are all close to the same length. Real books usually vary more.")
         one_line = 0
-        for item in results:
+        for item in checked:
             if item["paragraphs"] and len(sentences(item["paragraphs"][-1].text)) == 1:
                 one_line += 1
-        if one_line / len(results) > 0.5 and "chapter_endings" not in ignores:
-            notes.append(f"{one_line} of {len(results)} chapters end on a one-sentence paragraph. Vary the endings.")
-    for phrase, count in repeated_phrases(results, ignores):
+        if one_line / len(checked) > 0.5 and "chapter_endings" not in ignores:
+            notes.append(f"{one_line} of {len(checked)} chapters end on a one-sentence paragraph. Vary the endings.")
+    for phrase, count in repeated_phrases(checked, ignores):
         notes.append(f"'{phrase}' appears in {count} chapters. Keep the strongest use.")
     names = Counter()
-    for item in results:
+    for item in checked:
         for paragraph in item["paragraphs"]:
             names.update(DEFAULT_NAMES.findall(paragraph.text))
     for name, _ in names.most_common():
@@ -525,25 +538,36 @@ def run_audit(requests):
     return results, book_findings(results, ignores), baseline
 
 
-def looks_non_english(results):
-    tokens = [word.lower() for item in results for paragraph in item["paragraphs"] for word in WORD.findall(paragraph.text)]
-    return len(tokens) >= 100 and sum(word in STOPWORDS for word in tokens) / len(tokens) < 0.15
+def unit_label(results):
+    languages = {item["language"] for item in results}
+    return UNIT_LABEL[next(iter(languages))] if len(languages) == 1 else "words/字"
+
+
+def uncovered_message(language):
+    if language == "zh":
+        return "没有中文规则集，本次未做文风检查。"
+    return f"No rule set for {LANGUAGE_NAME.get(language, language)}, so this chapter was not checked."
 
 
 def render_audit(results, notes, baseline, show_all=False):
     words = sum(item["words"] for item in results)
     fixes = sum(1 for item in results for finding in item["findings"] if finding["level"] == "FIX")
     reviews = sum(1 for item in results for finding in item["findings"] if finding["level"] == "REVIEW")
-    out = [f"Prose Audit: {len(results)} chapter(s), {words:,} words",
+    unchecked = [item for item in results if item["language"] not in RULE_LANGUAGES]
+    out = [f"Prose Audit: {len(results)} chapter(s), {words:,} {unit_label(results)}",
            "These are patterns to read, not proof of AI writing. Nothing was changed."]
     out.append("Compared with your own writing." if baseline else "Using default limits. Run the voice command to compare with your own style.")
-    if looks_non_english(results):
-        out.append("Note: these checks are built for English, so results for this text may not be useful.")
-    out.append(f"\nSummary: {fixes} to fix, {reviews} to review")
+    summary = f"\nSummary: {fixes} to fix, {reviews} to review"
+    if unchecked:
+        summary += f", {len(unchecked)} chapter(s) not checked"
+    out.append(summary)
+    for item in unchecked:
+        out.append(f"\n{item['chapter']} ({item['words']:,} {UNIT_LABEL[item['language']]})")
+        out.append(f"  {'未覆盖' if item['language'] == 'zh' else 'SKIPPED':<6} {uncovered_message(item['language'])}")
     for item in results:
         if not item["findings"]:
             continue
-        out.append(f"\n{item['chapter']} ({item['words']:,} words)")
+        out.append(f"\n{item['chapter']} ({item['words']:,} {UNIT_LABEL[item['language']]})")
         for finding in sorted(item["findings"], key=lambda entry: entry["level"]):
             out.append(f"  {finding['level']:<6} {finding['title']}: {finding['detail']}")
             out.append(f"         {finding['fix']}")
@@ -556,7 +580,10 @@ def render_audit(results, notes, baseline, show_all=False):
         out.append("\nWhole book")
         out += [f"  - {note}" for note in notes]
     if not fixes and not reviews and not notes:
-        out.append("\nNo patterns found. If it reads well, leave it alone.")
+        if unchecked:
+            out.append("\nNothing was checked, so this is not a clean result.")
+        else:
+            out.append("\nNo patterns found. If it reads well, leave it alone.")
     return "\n".join(out)
 
 
@@ -592,20 +619,29 @@ def command_voice(args):
         paragraphs += parse_prose(read_text(path))
         names.append(path.name)
     words = sum(word_count(item.text) for item in paragraphs)
-    if words < MIN_SAMPLE_WORDS:
-        raise BookError(f"The sample has {words} words. Please use at least {MIN_SAMPLE_WORDS}, ideally {GOOD_SAMPLE_WORDS}+.")
-    baseline = {"version": 1, "sample_words": words, "samples": names,
-                "sentence_variation": sentence_variation(paragraphs), "rates": measure_rates(paragraphs)}
-    write_atomic(BASELINE, json.dumps(baseline, indent=2) + "\n")
-    print(f"Learned your style from {words:,} words. Saved to {BASELINE.relative_to(PROJECT)}")
-    if words < GOOD_SAMPLE_WORDS:
-        print(f"Tip: a sample of {GOOD_SAMPLE_WORDS:,}+ words gives more reliable results.")
-    print(f"Your em dashes: {baseline['rates']['em_dash']} per 1,000 words in narration.")
+    language = textstats.language("\n".join(item.text for item in paragraphs))
+    unit = UNIT_LABEL[language]
+    minimum, good = MIN_SAMPLE_UNITS[language], GOOD_SAMPLE_UNITS[language]
+    if words < minimum:
+        raise BookError(f"The sample has {words} {unit}. Please use at least {minimum}, ideally {good}+.")
+    covered = language in RULE_LANGUAGES
+    baseline = {"version": 1, "language": language, "sample_words": words, "samples": names,
+                "sentence_variation": sentence_variation(paragraphs),
+                "rates": measure_rates(paragraphs) if covered else {}}
+    write_atomic(BASELINE, json.dumps(baseline, indent=2, ensure_ascii=False) + "\n")
+    print(f"Learned your style from {words:,} {unit}. Saved to {BASELINE.relative_to(PROJECT)}")
+    if words < good:
+        print(f"Tip: a sample of {good:,}+ {unit} gives more reliable results.")
+    if covered:
+        print(f"Your em dashes: {baseline['rates']['em_dash']} per 1,000 words in narration.")
+    else:
+        print(uncovered_message(language) + " Only sentence rhythm was saved.")
     return 0
 
 
 # ---------------------------------------------------------------- Continuity
 
+LEDGER_SECTIONS = ("characters", "promises", "secrets", "facts")
 COLORS = set("amber black blond blonde blue brown chestnut copper dark gold golden gray green grey hazel red silver violet white".split())
 NOT_NAMES = set(
     "about after again also always another before being both could down during each even every first from have here "
@@ -621,6 +657,7 @@ def parse_tables(text):
         stripped = line.strip()
         if stripped.startswith("## "):
             section, header = stripped[3:].strip().lower(), None
+            tables.setdefault(section, [])  # remember the heading even when it has no rows yet
         elif section and stripped.startswith("|"):
             cells = [cell.strip() for cell in stripped.strip("|").split("|")]
             if header is None:
@@ -662,13 +699,25 @@ def check_continuity():
     chapters = {key: parse_prose(read_text(path)) for key, path in book_chapters().items()}
     full = {key: "\n".join(item.text for item in value) for key, value in chapters.items()}
 
+    # Say so when nothing was compared, instead of reporting that all is well.
+    if not any(section in tables for section in LEDGER_SECTIONS):
+        notes.append("No recognised ledger sections (characters, promises, secrets, facts) were found, "
+                     "so nothing was checked. The ledger needs those section headings and table columns.")
+    languages = {textstats.language(text) for text in full.values()}
+    if "zh" in languages:
+        notes.append("连续性检查目前只识别英文账本表头与英文词边界，中文章节未与账本比对。")
+    elif languages - {"en"}:
+        notes.append("The continuity check reads English ledger headings and English word boundaries only; "
+                     "chapters in other languages were not compared with the ledger.")
+
     def reference(row, column, owner):
         raw = row.get(column, "")
         if not raw or raw.startswith("["):
             return None
         key = parse_reference(raw)
-        if key is None and raw.strip().lower() not in {"-", "—", "–", "none", "n/a", "tbd", "open"}:
-            errors.append(f"{owner}: cannot read chapter '{raw}' in '{column}'. Use a form like 'Ch 3'.")
+        if key is None and raw.strip().lower() not in NONE_REFERENCES:
+            errors.append(f"{owner}: cannot read chapter '{raw}' in '{column}'. "
+                          "Use a form like 'Ch 3', '第 3 章' or '第三章'.")
         return key
 
     known = set()

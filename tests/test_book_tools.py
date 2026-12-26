@@ -259,5 +259,67 @@ class MiscTests(Base):
         self.assertIn("Pandoc", result.stderr)
 
 
+ZH = ("他不是不想说，而是不知道该怎么说。她抬起头，眼中闪过一丝不易察觉的悲伤。"
+      "“你到底在想什么？”她问。空气仿佛凝固了。")
+
+
+class ChineseTests(Base):
+    def test_chinese_is_measured_in_characters(self):
+        self.book.chapter("Chapter01", ZH)
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual(data["chapters"][0]["language"], "zh")
+        self.assertEqual(data["chapters"][0]["words"], 57)
+
+    def test_chinese_is_never_called_clean(self):
+        self.book.chapter("Chapter01", ZH)
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("未覆盖", result.stdout)
+        self.assertIn("not a clean result", result.stdout)
+        self.assertNotIn("No patterns found", result.stdout)
+
+    def test_chinese_dashes_are_not_english_findings(self):
+        self.book.chapter("Chapter01", ZH + "\n\n她看着窗外——看着那片土地——心中涌起一股情绪。")
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual(data["chapters"][0]["findings"], [])
+
+    def test_chinese_reference_selects_a_chapter(self):
+        self.book.chapter("Chapter01", ZH)
+        self.book.chapter("Chapter03", ZH)
+        data = json.loads(self.book.run("audit", "--json", "第三章").stdout)
+        self.assertEqual([item["chapter"] for item in data["chapters"]], ["Chapter 3"])
+
+    def test_chinese_chapter_file_name_is_reported(self):
+        self.book.chapter("第三章", ZH)
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not recognised", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_chinese_ledger_is_not_called_agreeing(self):
+        self.book.chapter("Chapter01", ZH)
+        self.book.ledger("# 连续性账本\n\n## 人物\n\n| 姓名 | 别名 | 死于 |\n|---|---|---|\n| 林黛玉 | 颦儿 | 第 2 章 |\n")
+        result = self.book.run("continuity")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("nothing was checked", result.stdout)
+        self.assertNotIn("agrees", result.stdout)
+
+    def test_voice_learns_a_chinese_sample(self):
+        (self.book.root / "sample.md").write_text("他走进房间。" * 200, encoding="utf-8")
+        result = self.book.run("voice", "sample.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        baseline = json.loads((self.book.root / "book-memory-bank" / "Style" / "voice_baseline.json").read_text(encoding="utf-8"))
+        self.assertEqual(baseline["language"], "zh")
+        self.assertEqual(baseline["rates"], {})
+        self.assertEqual(baseline["sample_words"], 1200)  # 1,000 Han characters and 200 full stops
+
+    def test_short_chinese_sample_is_rejected(self):
+        (self.book.root / "tiny.md").write_text("他走进房间。" * 40, encoding="utf-8")
+        result = self.book.run("voice", "tiny.md")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("字", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
