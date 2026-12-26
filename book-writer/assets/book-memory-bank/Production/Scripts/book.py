@@ -52,6 +52,12 @@ UNIT_LABEL = {"en": "words", "zh": "字", "ja": "字", "ko": "字"}
 LANGUAGE_NAME = {"en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어"}
 MIN_SAMPLE_UNITS = {"en": 300, "zh": 800, "ja": 800, "ko": 800}
 GOOD_SAMPLE_UNITS = {"en": 1500, "zh": 3000, "ja": 3000, "ko": 3000}
+CJK_FONT_CANDIDATES = (
+    "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "思源宋体",
+    "Songti SC", "STSong", "SimSun", "NSimSun", "Noto Serif CJK TC", "Noto Serif CJK JP",
+)
+TRIM_PRESETS = {"32k": "130x184mm", "32k-large": "140x203mm", "16k": "185x260mm",
+                "16k-alt": "170x228mm", "a5": "148x210mm", "a4": "210x297mm"}
 
 # Latin-script words, for the English-only checks further down. Chinese text is
 # counted per character in textstats.units().
@@ -990,6 +996,9 @@ def command_doctor(_args):
             print(f"  ok  {command}: {purpose}")
         else:
             print(f"  --  {command}: {purpose} ({url})")
+    if shutil.which("typst"):
+        chosen = cjk_font()
+        print(f"  {'ok' if chosen else '--'}  Chinese PDF font: {chosen or 'none found (install Noto Serif CJK SC, or use Songti SC / SimSun)'}")
     return 0
 
 
@@ -1051,27 +1060,80 @@ def brief_field(name):
     return match.group(1).strip()
 
 
-def build_docx(draft):
+def brief_language():
+    raw = (brief_field("Language") or "").strip().lower()
+    if not raw or raw.startswith("["):
+        return None
+    if raw.startswith("zh") or "中文" in raw or "简体" in raw or "繁体" in raw:
+        return "zh"
+    if raw.startswith("en") or raw == "english":
+        return "en"
+    return None
+
+
+def book_language():
+    """Chinese or English for export choices: the brief's Language first, then the chapters."""
+    explicit = brief_language()
+    if explicit:
+        return explicit
+    try:
+        paragraphs = [paragraph for path in book_chapters().values() for paragraph in parse_prose(read_text(path))]
+    except BookError:
+        return "en"
+    return textstats.language("\n".join(paragraph.text for paragraph in paragraphs)) if paragraphs else "en"
+
+
+def typst_fonts():
+    if not shutil.which("typst"):
+        return set()
+    result = subprocess.run(["typst", "fonts"], capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", check=False)
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def cjk_font(available=None):
+    available = typst_fonts() if available is None else available
+    return next((name for name in CJK_FONT_CANDIDATES if name in available), None)
+
+
+def parse_trim(value):
+    original = value
+    value = TRIM_PRESETS.get(value.strip().lower(), value.strip().lower())
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(mm|in|cm)?", value)
+    if not match:
+        raise BookError(f"Trim size '{original}' should look like 130x184mm, 5.5x8.5 or a preset "
+                        f"({', '.join(TRIM_PRESETS)}).")
+    unit = match.group(3) or "in"
+    return f"{match.group(1)}{unit}", f"{match.group(2)}{unit}"
+
+
+def build_docx(draft, language=None):
     flags = ["--no-open"] + (["--draft"] if draft else [])
+    env = dict(os.environ, BOOK_LANGUAGE=language or book_language())
     if os.name == "nt":
         command = ["cmd", "/c", str(SCRIPT_DIR / "generate_docx.bat")] + flags
     else:
         command = ["bash", str(SCRIPT_DIR / "generate_docx.sh")] + flags
-    status = subprocess.run(command, check=False).returncode
+    status = subprocess.run(command, check=False, env=env).returncode
     if status:
         raise BookError("The Word export failed. Your previous document was kept.")
 
 
-def build_epub(draft):
+def build_epub(draft, language=None):
+    language = language or book_language()
     run_combine(strict=not draft)
     target = MANUSCRIPT / ("BOOK_DRAFT.epub" if draft else "BOOK.epub")
     descriptor, temporary = tempfile.mkstemp(dir=str(MANUSCRIPT), prefix=".book", suffix=".epub")
     os.close(descriptor)
     try:
         title = brief_field("Title") or PROJECT.name
+        lang_code = "zh-CN" if language == "zh" else (brief_field("Language") or "en")
         command = ["pandoc", str(MANUSCRIPT / "COMBINED.md"), "-o", temporary, "--from", "markdown", "--to", "epub3",
                    "--toc", "--split-level=1", f"--lua-filter={SCRIPT_DIR / 'page_breaks.lua'}",
-                   f"--metadata=title:{title}", f"--metadata=lang:{brief_field('Language') or 'en'}"]
+                   f"--lua-filter={SCRIPT_DIR / 'cjk_softbreak.lua'}",
+                   f"--metadata=title:{title}", f"--metadata=lang:{lang_code}"]
+        if language == "zh" and (SCRIPT_DIR / "epub-zh.css").is_file():
+            command.append(f"--css={SCRIPT_DIR / 'epub-zh.css'}")
         author = brief_field("Author")
         if author:
             command.append(f"--metadata=author:{author}")
@@ -1104,21 +1166,32 @@ PDF_STYLES = {
 }
 
 
-def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True):
-    """Print-ready PDF from the Markdown chapters, set with Production/Print/trade.typ."""
+def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True, language=None):
+    """Print-ready PDF from the Markdown chapters, set with Production/Print/trade(-zh).typ."""
     if not shutil.which("typst"):
         raise BookError("PDF export needs Typst: https://typst.app/open-source/. Your files were not changed.")
-    match = re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", trim)
-    if not match:
-        raise BookError(f"Trim size '{trim}' should look like 5.5x8.5 (width x height in inches).")
+    language = language or book_language()
+    chinese = language == "zh"
+    width, height = parse_trim(trim)
+    font_setting = ""
+    if chinese:
+        chosen = cjk_font()
+        if not chosen:
+            raise BookError("PDF export for a Chinese book needs a Chinese font that Typst can see. "
+                            "Install Noto Serif CJK SC (Ubuntu: sudo apt install fonts-noto-cjk; "
+                            "macOS: brew install --cask font-noto-serif-cjk-sc), or make Songti SC / SimSun available. "
+                            "Your files were not changed.")
+        # Chinese font first: with a Latin font first, 破折号 is only 1.48em wide (D23).
+        font_setting = f"font: ({typst_string(chosen)}, {typst_string('Libertinus Serif')}), "
     run_combine(strict=not draft)
-    template = BANK / "Production" / "Print" / "trade.typ"
+    template = BANK / "Production" / "Print" / ("trade-zh.typ" if chinese else "trade.typ")
     target = MANUSCRIPT / ("BOOK_DRAFT.pdf" if draft else "BOOK.pdf")
     # The build folder sits beside Chapters/, so image paths written in chapters still resolve.
     work = Path(tempfile.mkdtemp(dir=str(PROJECT), prefix=".print-"))
     try:
         converted = subprocess.run(["pandoc", str(MANUSCRIPT / "COMBINED.md"), "--from", "markdown", "--to", "typst",
-                                    f"--lua-filter={SCRIPT_DIR / 'page_breaks.lua'}"],
+                                    f"--lua-filter={SCRIPT_DIR / 'page_breaks.lua'}",
+                                    f"--lua-filter={SCRIPT_DIR / 'cjk_softbreak.lua'}"],
                                    capture_output=True, text=True, encoding="utf-8", check=False)
         if converted.returncode:
             raise BookError("Pandoc could not convert the chapters. Your previous PDF was kept.")
@@ -1126,7 +1199,7 @@ def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True):
         (work / "body.typ").write_text(load + converted.stdout, encoding="utf-8")
         title = brief_field("Title") or PROJECT.name
         settings = (f"title: {typst_string(title)}, author: {typst_string(brief_field('Author') or '')}, "
-                    f"trim: ({match.group(1)}in, {match.group(2)}in), "
+                    f"{font_setting}trim: ({width}, {height}), "
                     f"chapter-start: {typst_string('recto' if recto or style == 'nonfiction' else 'any')}, {PDF_STYLES[style]}")
         main = work / "main.typ"
         main.write_text(f"{load}#show: book.with({settings})\n#include \"body.typ\"\n", encoding="utf-8")
@@ -1135,6 +1208,8 @@ def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True):
                                capture_output=True, text=True, encoding="utf-8", check=False)
         if built.returncode:
             raise BookError("Typst could not build the PDF. Your previous PDF was kept.\n" + built.stderr.strip())
+        if built.stderr.strip():
+            print(built.stderr.strip())
         if check:
             report_page_fill(main)
         os.replace(str(output), str(target))
@@ -1162,12 +1237,13 @@ def command_export(args):
     if not shutil.which("pandoc"):
         raise BookError("Export needs Pandoc: https://pandoc.org/installing.html. Your files were not changed.")
     MANUSCRIPT.mkdir(exist_ok=True)
+    language = args.lang or book_language()
     if args.format in {"docx", "all"}:
-        build_docx(args.draft)
+        build_docx(args.draft, language)
     if args.format in {"epub", "all"}:
-        build_epub(args.draft)
+        build_epub(args.draft, language)
     if args.format == "pdf" or (args.format == "all" and shutil.which("typst")):
-        build_pdf(args.draft, args.trim, args.recto, args.style)
+        build_pdf(args.draft, args.trim, args.recto, args.style, language=language)
     elif args.format == "all":
         print("PDF skipped: install Typst for a print-ready PDF (https://typst.app/open-source/).")
     return 0
@@ -1198,7 +1274,10 @@ def main(argv=None):
     export = commands.add_parser("export", help="build Word, EPUB and print PDF files")
     export.add_argument("format", nargs="?", choices=["docx", "epub", "pdf", "all"], default="docx")
     export.add_argument("--draft", action="store_true", help="allow research flags and write a draft copy")
-    export.add_argument("--trim", default="5.5x8.5", help="PDF page size in inches, width x height (default 5.5x8.5)")
+    export.add_argument("--trim", default="5.5x8.5",
+                        help="PDF page size: 5.5x8.5, 130x184mm, or a preset (%s)" % ", ".join(TRIM_PRESETS))
+    export.add_argument("--lang", choices=["en", "zh"], default=None,
+                        help="book language for export (default: brief Language, then the chapters)")
     export.add_argument("--recto", action="store_true", help="start every chapter on a right-hand page")
     export.add_argument("--style", choices=sorted(PDF_STYLES), default="fiction",
                         help="PDF conventions: fiction (default), nonfiction or early-reader")

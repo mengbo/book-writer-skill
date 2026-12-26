@@ -54,7 +54,21 @@ fi
 TEMP_DOCX="$(mktemp "$MANUSCRIPT_DIR/.book.XXXXXX")"
 trap 'rm -f "$TEMP_DOCX"' EXIT
 
+# Chinese books use the Chinese reference template when one is shipped or chosen.
+LANGUAGE="${BOOK_LANGUAGE:-}"
+if [ -z "$LANGUAGE" ] && [ -f "$PROJECT_ROOT/book-memory-bank/Core/projectbrief.md" ]; then
+    if grep -m1 -i '^\*\*Language\*\*' "$PROJECT_ROOT/book-memory-bank/Core/projectbrief.md" | grep -qiE 'zh|中文|简体|繁体'; then
+        LANGUAGE=zh
+    fi
+fi
+if [ "$LANGUAGE" = "zh" ] && [ -f "$SCRIPT_DIR/reference-zh.docx" ]; then
+    REF_DOCX="$SCRIPT_DIR/reference-zh.docx"
+fi
+
 PANDOC_ARGS=(-s "$COMBINED_FILE" -o "$TEMP_DOCX" --from markdown --to docx --lua-filter="$LUA_FILTER")
+if [ -f "$SCRIPT_DIR/cjk_softbreak.lua" ]; then
+    PANDOC_ARGS+=(--lua-filter="$SCRIPT_DIR/cjk_softbreak.lua")
+fi
 if [ -f "$REF_DOCX" ]; then
     PANDOC_ARGS+=(--reference-doc="$REF_DOCX")
 else
