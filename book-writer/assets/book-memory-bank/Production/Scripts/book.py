@@ -31,6 +31,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # local imports must not leave a __pycache__ in the author's project
 import ledger
+import rules_zh
 import textstats
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -46,7 +47,7 @@ FLAG = "[NEED RESEARCH"
 
 # Languages the audit has a rule set for. A chapter in any other language is
 # reported as not checked, never as clean.
-RULE_LANGUAGES = {"en"}
+RULE_LANGUAGES = {"en", "zh"}
 UNIT_LABEL = {"en": "words", "zh": "字", "ja": "字", "ko": "字"}
 LANGUAGE_NAME = {"en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어"}
 MIN_SAMPLE_UNITS = {"en": 300, "zh": 800, "ja": 800, "ko": 800}
@@ -100,6 +101,32 @@ def label(key):
     if section == 2:
         return "Epilogue"
     return f"Interlude {number}" if order else f"Chapter {number}"
+
+
+def zh_label(key):
+    section, number, order = key
+    if section == 0:
+        return "序章"
+    if section == 2:
+        return "尾声"
+    return f"间章 {number}" if order else f"第 {number} 章"
+
+
+WEBNOVEL_WORDS = ("网络小说", "网文", "连载", "爽文", "玄幻", "仙侠", "武侠", "古风", "古言", "宫斗", "系统流", "高武", "热血")
+GUFOER_WORDS = ("仙侠", "武侠", "古风", "古言", "宫斗", "历史")
+REXUE_WORDS = ("热血", "爽文", "玄幻", "高武", "系统")
+
+
+def genre_profile():
+    """Rule profile from the brief's Genre field: default, webnovel, gufeng or rexue."""
+    genre = (brief_field("Genre") or "").lower()
+    if not genre or not any(word in genre for word in WEBNOVEL_WORDS):
+        return "default"
+    if any(word in genre for word in GUFOER_WORDS):
+        return "gufeng"
+    if any(word in genre for word in REXUE_WORDS):
+        return "rexue"
+    return "webnovel"
 
 
 def parse_reference(text):
@@ -399,7 +426,9 @@ def collect(rule, paragraphs):
     return hits
 
 
-def measure_rates(paragraphs):
+def measure_rates(paragraphs, language="en"):
+    if language == "zh":
+        return rules_zh.rates(paragraphs)
     words = sum(word_count(item.text) for item in paragraphs) or 1
     return {rule.id: round(len(collect(rule, paragraphs)) * 1000 / words, 2) for rule in RATE_RULES}
 
@@ -416,8 +445,12 @@ def audit_chapter(key, path, baseline, ignores):
     words = sum(word_count(item.text) for item in paragraphs)
     language = textstats.language("\n".join(item.text for item in paragraphs))
     findings = []
+    if language == "zh":
+        findings = rules_zh.audit(paragraphs, baseline, ignores, genre_profile())
+        return {"chapter": label(key), "display": zh_label(key), "words": words, "language": language,
+                "findings": findings, "paragraphs": paragraphs}
     if language not in RULE_LANGUAGES:
-        # English rules on Chinese text give false hits and false clean bills.
+        # English rules on other scripts give false hits and false clean bills.
         return {"chapter": label(key), "words": words, "language": language, "findings": findings,
                 "paragraphs": paragraphs}
     per_thousand = 1000 / (words or 1)
@@ -478,8 +511,8 @@ def audit_chapter(key, path, baseline, ignores):
         add("anaphora", "REVIEW", "Repeated sentence openings", len(runs), f"{len(runs)} runs",
             "Keep one deliberate run per chapter and vary the rest.", runs)
 
-    return {"chapter": label(key), "words": words, "language": language, "findings": findings,
-            "paragraphs": paragraphs}
+    return {"chapter": label(key), "display": label(key), "words": words, "language": language,
+            "findings": findings, "paragraphs": paragraphs}
 
 
 def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
@@ -502,30 +535,77 @@ def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
     return [(phrase, len(repeated[phrase])) for phrase in kept[:5]]
 
 
+DEFAULT_NAMES_ZH = re.compile("林凡|叶凡|萧炎|林动|陈默|苏婉|林婉儿|顾沉|陆景深|慕容雪|林晚|苏晴|叶尘")
+STOP_CHARS_ZH = set("的了是在我他她它们这那就也不和与而你有个上下中来看去说着过把被让给到得地很都又要会能可之其为以于所但只再才一没么什怎样吗吧呢啊")
+
+
+def repeated_phrases_zh(chapters, ignores, size=6, min_chapters=3):
+    if "repeated_phrase" in ignores:
+        return []
+    seen = defaultdict(set)
+    for result in chapters:
+        for paragraph in result["paragraphs"]:
+            for sentence in sentences(paragraph.narration):
+                chars = textstats.HAN.findall(sentence)
+                for index in range(len(chars) - size + 1):
+                    gram = "".join(chars[index:index + size])
+                    if sum(1 for char in gram if char not in STOP_CHARS_ZH) >= 3:
+                        seen[gram].add(result["chapter"])
+    repeated = {gram: names for gram, names in seen.items() if len(names) >= min_chapters}
+    kept = []
+    for gram in sorted(repeated, key=lambda item: (-len(repeated[item]), item)):
+        if not any(len(set(gram) & set(other)) >= 4 for other in kept):
+            kept.append(gram)
+    return [(gram, len(repeated[gram])) for gram in kept[:5]]
+
+
 def book_findings(results, ignores):
     notes = []
     checked = [item for item in results if item["language"] in RULE_LANGUAGES]
-    if len(checked) >= 4:
-        lengths = [item["words"] for item in checked]
+    english = [item for item in checked if item["language"] == "en"]
+    chinese = [item for item in checked if item["language"] == "zh"]
+    if len(english) >= 4:
+        lengths = [item["words"] for item in english]
         if statistics.mean(lengths):
             variation = statistics.pstdev(lengths) / statistics.mean(lengths)
             if variation < 0.2 and "chapter_length" not in ignores:
                 notes.append("Chapters are all close to the same length. Real books usually vary more.")
         one_line = 0
-        for item in checked:
+        for item in english:
             if item["paragraphs"] and len(sentences(item["paragraphs"][-1].text)) == 1:
                 one_line += 1
-        if one_line / len(checked) > 0.5 and "chapter_endings" not in ignores:
-            notes.append(f"{one_line} of {len(checked)} chapters end on a one-sentence paragraph. Vary the endings.")
-    for phrase, count in repeated_phrases(checked, ignores):
+        if one_line / len(english) > 0.5 and "chapter_endings" not in ignores:
+            notes.append(f"{one_line} of {len(english)} chapters end on a one-sentence paragraph. Vary the endings.")
+    for phrase, count in repeated_phrases(english, ignores):
         notes.append(f"'{phrase}' appears in {count} chapters. Keep the strongest use.")
     names = Counter()
-    for item in checked:
+    for item in english:
         for paragraph in item["paragraphs"]:
             names.update(DEFAULT_NAMES.findall(paragraph.text))
     for name, _ in names.most_common():
         if name.lower() not in ignores:
             notes.append(f"'{name}' is a name AI models overuse. If you chose it, add it to audit_ignore.txt.")
+    if len(chinese) >= 4:
+        lengths = [item["words"] for item in chinese]
+        if statistics.mean(lengths):
+            variation = statistics.pstdev(lengths) / statistics.mean(lengths)
+            if variation < 0.2 and "chapter_length" not in ignores:
+                notes.append("各章长度几乎一样。真实的长篇通常长短有起伏。")
+        one_line = 0
+        for item in chinese:
+            if item["paragraphs"] and len(sentences(item["paragraphs"][-1].text)) == 1:
+                one_line += 1
+        if one_line / len(chinese) > 0.5 and "chapter_endings" not in ignores:
+            notes.append(f"{len(chinese)} 章里有 {one_line} 章以单句段收尾。换几种收法。")
+    for gram, count in repeated_phrases_zh(chinese, ignores):
+        notes.append(f"「{gram}」在 {count} 章里出现。保留最有力的一处。")
+    names = Counter()
+    for item in chinese:
+        for paragraph in item["paragraphs"]:
+            names.update(DEFAULT_NAMES_ZH.findall(paragraph.text))
+    for name, _ in names.most_common():
+        if name not in ignores:
+            notes.append(f"「{name}」是模型爱用的名字。如果是你特意取的，把它加进 audit_ignore.txt。")
     return notes
 
 
@@ -552,39 +632,63 @@ def uncovered_message(language):
 
 def render_audit(results, notes, baseline, show_all=False):
     words = sum(item["words"] for item in results)
+    chinese = bool(results) and all(item["language"] == "zh" for item in results)
     fixes = sum(1 for item in results for finding in item["findings"] if finding["level"] == "FIX")
     reviews = sum(1 for item in results for finding in item["findings"] if finding["level"] == "REVIEW")
     unchecked = [item for item in results if item["language"] not in RULE_LANGUAGES]
-    out = [f"Prose Audit: {len(results)} chapter(s), {words:,} {unit_label(results)}",
-           "These are patterns to read, not proof of AI writing. Nothing was changed."]
-    out.append("Compared with your own writing." if baseline else "Using default limits. Run the voice command to compare with your own style.")
-    summary = f"\nSummary: {fixes} to fix, {reviews} to review"
-    if unchecked:
-        summary += f", {len(unchecked)} chapter(s) not checked"
-    out.append(summary)
+    if chinese:
+        out = [f"文风审计：{len(results)} 章，{words:,} 字",
+               "这些只是供阅读的线索，不是 AI 写作的证据。本次没有改动任何文字。"]
+        out.append("正在与你的惯常写法对照。" if baseline else "使用默认限额。运行 voice 命令可对照你自己的文风。")
+        summary = f"\n摘要：{fixes} 处需修改，{reviews} 处可留意"
+        if unchecked:
+            summary += f"，{len(unchecked)} 章未检查"
+        out.append(summary)
+    else:
+        out = [f"Prose Audit: {len(results)} chapter(s), {words:,} {unit_label(results)}",
+               "These are patterns to read, not proof of AI writing. Nothing was changed."]
+        out.append("Compared with your own writing." if baseline else "Using default limits. Run the voice command to compare with your own style.")
+        summary = f"\nSummary: {fixes} to fix, {reviews} to review"
+        if unchecked:
+            summary += f", {len(unchecked)} chapter(s) not checked"
+        out.append(summary)
     for item in unchecked:
-        out.append(f"\n{item['chapter']} ({item['words']:,} {UNIT_LABEL[item['language']]})")
+        out.append(f"\n{item.get('display') or item['chapter']} ({item['words']:,} {UNIT_LABEL[item['language']]})")
         out.append(f"  {'未覆盖' if item['language'] == 'zh' else 'SKIPPED':<6} {uncovered_message(item['language'])}")
     for item in results:
         if not item["findings"]:
             continue
-        out.append(f"\n{item['chapter']} ({item['words']:,} {UNIT_LABEL[item['language']]})")
+        name = item.get("display") or item["chapter"]
+        if chinese:
+            out.append(f"\n{name}（{item['words']:,} 字）")
+        else:
+            out.append(f"\n{name} ({item['words']:,} {UNIT_LABEL[item['language']]})")
         for finding in sorted(item["findings"], key=lambda entry: entry["level"]):
-            out.append(f"  {finding['level']:<6} {finding['title']}: {finding['detail']}")
-            out.append(f"         {finding['fix']}")
-            hits = finding["hits"] if show_all else finding["hits"][:3]
-            for hit in hits:
-                out.append(f"         line {hit['line']}: {hit['quote']}")
-            if len(finding["hits"]) > len(hits):
-                out.append(f"         and {len(finding['hits']) - len(hits)} more (use --all)")
+            if chinese:
+                level = "需修改" if finding["level"] == "FIX" else "可留意"
+                out.append(f"  {level}  {finding['title']}：{finding['detail']}")
+                out.append(f"          {finding['fix']}")
+                hits = finding["hits"] if show_all else finding["hits"][:3]
+                for hit in hits:
+                    out.append(f"          行 {hit['line']}：{hit['quote']}")
+                if len(finding["hits"]) > len(hits):
+                    out.append(f"          另有 {len(finding['hits']) - len(hits)} 处（用 --all 查看）")
+            else:
+                out.append(f"  {finding['level']:<6} {finding['title']}: {finding['detail']}")
+                out.append(f"         {finding['fix']}")
+                hits = finding["hits"] if show_all else finding["hits"][:3]
+                for hit in hits:
+                    out.append(f"         line {hit['line']}: {hit['quote']}")
+                if len(finding["hits"]) > len(hits):
+                    out.append(f"         and {len(finding['hits']) - len(hits)} more (use --all)")
     if notes:
-        out.append("\nWhole book")
+        out.append("\n全书" if chinese else "\nWhole book")
         out += [f"  - {note}" for note in notes]
     if not fixes and not reviews and not notes:
         if unchecked:
-            out.append("\nNothing was checked, so this is not a clean result.")
+            out.append("\n未检查的章节不能视为通过。" if chinese else "\nNothing was checked, so this is not a clean result.")
         else:
-            out.append("\nNo patterns found. If it reads well, leave it alone.")
+            out.append("\n没有发现成片的模式。读着顺，就别动。" if chinese else "\nNo patterns found. If it reads well, leave it alone.")
     return "\n".join(out)
 
 
@@ -628,13 +732,15 @@ def command_voice(args):
     covered = language in RULE_LANGUAGES
     baseline = {"version": 1, "language": language, "sample_words": words, "samples": names,
                 "sentence_variation": sentence_variation(paragraphs),
-                "rates": measure_rates(paragraphs) if covered else {}}
+                "rates": measure_rates(paragraphs, language) if covered else {}}
     write_atomic(BASELINE, json.dumps(baseline, indent=2, ensure_ascii=False) + "\n")
     print(f"Learned your style from {words:,} {unit}. Saved to {BASELINE.relative_to(PROJECT)}")
     if words < good:
         print(f"Tip: a sample of {good:,}+ {unit} gives more reliable results.")
-    if covered:
+    if language == "en":
         print(f"Your em dashes: {baseline['rates']['em_dash']} per 1,000 words in narration.")
+    elif language == "zh":
+        print(f"已记录 {len(baseline['rates'])} 条中文规则的基线；审计时你的常用写法会放宽对应限额。")
     else:
         print(uncovered_message(language) + " Only sentence rhythm was saved.")
     return 0

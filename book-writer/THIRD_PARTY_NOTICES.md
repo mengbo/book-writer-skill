@@ -13,6 +13,8 @@ Parts of the prose audit, humanizing guide, cold reader, and continuity checks w
 | [Novelsmith](https://github.com/Nannakaroliina/novelsmith) | Copyright (c) 2026 Nanna Setämaa | Author baselines, fiction patterns, over-correction safeguards, and story-level checks |
 | [novel-kit](https://github.com/someamount2190/novel-kit) | Copyright (c) 2026 Christian Correa | Prose scanning, name drift and attribute checks, and the cold read |
 | [Story Skills](https://github.com/danjdewhurst/story-skills) | Copyright (c) 2026 Daniel Dewhurst | Continuity model for deaths, promises, knowledge, and reader roles |
+| [renwei](https://github.com/MAXCUK/renwei) | Copyright (c) 2026 mol | Chinese prose-audit rules in `Production/Scripts/rules_zh.py` (patterns, hints, match/nomatch examples, web-fiction limits), adapted and modified; book-prose limits recalibrated in this fork |
+| [human-writing](https://github.com/KKKKhazix/human-writing) | Copyright (c) 2026 Human Writing Skill contributors | Non-fiction Chinese patterns (jargon, road signs, pivot and nominalization phrasing, heavy 的) adapted into `rules_zh.py` |
 
 The MIT License applies to the material adapted from each project:
 
@@ -65,6 +67,7 @@ Book Writer can call these tools when a user has installed them. They are not in
 | [Vale](https://github.com/vale-cli/vale) | MIT |
 | [Harper](https://github.com/Automattic/harper) | Apache-2.0 |
 | [EPUBCheck](https://github.com/w3c/epubcheck) | BSD-3-Clause |
+| [OpenCC](https://github.com/BYVoid/OpenCC) | Apache-2.0 | Used only at build time to convert the public-domain calibration corpus to simplified Chinese; not bundled |
 
 ## Research
 

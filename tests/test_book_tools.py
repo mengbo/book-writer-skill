@@ -270,18 +270,46 @@ class ChineseTests(Base):
         self.assertEqual(data["chapters"][0]["language"], "zh")
         self.assertEqual(data["chapters"][0]["words"], 57)
 
-    def test_chinese_is_never_called_clean(self):
-        self.book.chapter("Chapter01", ZH)
+    def test_uncovered_language_is_never_called_clean(self):
+        self.book.chapter("Chapter01", "彼は言った。「こんにちは」これはテストです。")
         result = self.book.run("audit")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("未覆盖", result.stdout)
+        self.assertIn("SKIPPED", result.stdout)
+        self.assertIn("was not checked", result.stdout)
         self.assertIn("not a clean result", result.stdout)
         self.assertNotIn("No patterns found", result.stdout)
 
-    def test_chinese_dashes_are_not_english_findings(self):
+    def test_chinese_uses_chinese_rules_not_english_ones(self):
         self.book.chapter("Chapter01", ZH + "\n\n她看着窗外——看着那片土地——心中涌起一股情绪。")
         data = json.loads(self.book.run("audit", "--json").stdout)
-        self.assertEqual(data["chapters"][0]["findings"], [])
+        rules = {finding["rule"] for finding in data["chapters"][0]["findings"]}
+        self.assertIn("structure.not-but", rules)
+        self.assertNotIn("em_dash", rules)
+        self.assertNotIn("dialogue_dash", rules)
+
+    def test_clean_chinese_is_not_flagged(self):
+        self.book.chapter("Chapter01", "他推开门，屋里没开灯。桌上放着一把钥匙。")
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("没有发现成片的模式", result.stdout)
+        self.assertNotIn("未覆盖", result.stdout)
+
+    def test_chinese_report_is_in_chinese(self):
+        self.book.chapter("Chapter01", ZH)
+        result = self.book.run("audit")
+        self.assertIn("文风审计：1 章", result.stdout)
+        self.assertIn("第 1 章", result.stdout)
+        self.assertIn("需修改", result.stdout)
+        self.assertIn("眼中闪过一丝", result.stdout)
+
+    def test_chinese_ignore_file_suppresses_a_rule(self):
+        self.book.chapter("Chapter01", ZH)
+        ignore = self.book.root / "book-memory-bank" / "Style" / "audit_ignore.txt"
+        ignore.write_text("structure.not-but\n", encoding="utf-8")
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        rules = {finding["rule"] for finding in data["chapters"][0]["findings"]}
+        self.assertNotIn("structure.not-but", rules)
+        self.assertIn("cliche.eye-flash", rules)
 
     def test_chinese_reference_selects_a_chapter(self):
         self.book.chapter("Chapter01", ZH)
@@ -310,8 +338,8 @@ class ChineseTests(Base):
         self.assertEqual(result.returncode, 0, result.stderr)
         baseline = json.loads((self.book.root / "book-memory-bank" / "Style" / "voice_baseline.json").read_text(encoding="utf-8"))
         self.assertEqual(baseline["language"], "zh")
-        self.assertEqual(baseline["rates"], {})
         self.assertEqual(baseline["sample_words"], 1200)  # 1,000 Han characters and 200 full stops
+        self.assertIn("structure.not-but", baseline["rates"])  # 1,000 Han characters and 200 full stops
 
     def test_short_chinese_sample_is_rejected(self):
         (self.book.root / "tiny.md").write_text("他走进房间。" * 40, encoding="utf-8")
