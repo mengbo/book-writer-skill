@@ -175,7 +175,7 @@ book-writer/
 
 预估合计：阶段 0–5 约 8–12 人日；阶段 6（write-book 移植）另计 3–4 人日，可并行。
 
-**进度（2026-12-27）**：阶段 0 已完成（typst / pandoc 实测见 2.1，CI 已加，语料已入库）；阶段 1 已完成（`textstats` + 语言层 + 诚实提示 + 中文引用与文件名保护）；阶段 2 已完成（`ledger.py`：中文账本别名、子串匹配、短名保护、中文颜色词与属性词、三字以上人名错字候选、中文账本模板）。阶段 3 已完成（`rules_zh.py`：79 条规则、正反例自测、按语料校准的默认限额与 `webnovel` 档、中文报告、节奏三项、跨章重复短语与中文默认人名；校准报告见 `docs/zh/calibration.md`）。阶段 4 已完成（`trade-zh.typ` 中文排版模板、`--trim` 毫米开本与预设、`make_reference_docx.py` 与 `reference-zh.docx`、`epub-zh.css`、`cjk_softbreak.lua` 软换行过滤器、中文字体检测与 typst 警告输出）。阶段 5 已完成（`zh_lint.py` 与 `proofread` 命令、四份中文参考文档、英文参考文档的中文增补节、中文 README 与使用指南）。阶段 6（write-book 移植）待做。
+**进度（2026-12-27）**：阶段 0 已完成（typst / pandoc 实测见 2.1，CI 已加，语料已入库）；阶段 1 已完成（`textstats` + 语言层 + 诚实提示 + 中文引用与文件名保护）；阶段 2 已完成（`ledger.py`：中文账本别名、子串匹配、短名保护、中文颜色词与属性词、三字以上人名错字候选、中文账本模板）。阶段 3 已完成（`rules_zh.py`：79 条规则、正反例自测、按语料校准的默认限额与 `webnovel` 档、中文报告、节奏三项、跨章重复短语与中文默认人名；校准报告见 `docs/zh/calibration.md`）。阶段 4 已完成（`trade-zh.typ` 中文排版模板、`--trim` 毫米开本与预设、`make_reference_docx.py` 与 `reference-zh.docx`、`epub-zh.css`、`cjk_softbreak.lua` 软换行过滤器、中文字体检测与 typst 警告输出）。阶段 5 已完成（`zh_lint.py` 与 `proofread` 命令、四份中文参考文档、英文参考文档的中文增补节、中文 README 与使用指南）。阶段 6 已完成（`context_pack.py` 与 `context` 命令、`status` 项目体检、摘要模板、决策表、研究账本模板、五层修订协议与章节合同；`world_and_characters.md` 不可截断；write-book 的 Apache-2.0 许可与改动声明已登记）。阶段 7：端到端中文样书冒烟测试已加（`tests/test_e2e_zh.py`），推送与上游化见文末。
 
 | 阶段 | 目标 | 关键产出 | 验收 | 依赖 |
 |---|---|---|---|---|
@@ -560,3 +560,4 @@ book-writer/
 | 2026-12-27 | v0.5 | 阶段 3 完成（中文规则层 + 校准 + 中文报告）；新增 `docs/zh/calibration.md`；规则来源与许可登记 |
 | 2026-12-27 | v0.6 | 阶段 4 完成（中文排版模板、毫米开本、中文 Word 模板、EPUB 样式、软换行过滤器、字体检测与警告）；见 6.5 |
 | 2026-12-27 | v0.7 | 阶段 5 完成（校对层 `proofread`、中文文档与模板增补、中文 README/USAGE）；见 6.4 与 6.6 |
+| 2026-12-27 | v0.8 | 阶段 6 完成（write-book 移植：上下文包、项目体检、摘要/决策/研究账本模板、五层修订协议）；新增端到端冒烟测试；115 项测试全绿 |

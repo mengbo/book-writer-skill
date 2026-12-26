@@ -93,6 +93,8 @@ python3 book-memory-bank/Production/Scripts/book.py check
 | `voice sample.md` | Learn the author's style from their own writing |
 | `continuity` | Compare the chapters with `Core/continuity_ledger.md` |
 | `proofread` | Check Chinese copy-editing basics (punctuation, brackets, common typos) |
+| `status` | Project health check: core files, outlines, missing or stale summaries, research flags |
+| `context 3` | Assemble the context for one chapter within a token budget (never cuts `world_and_characters.md`) |
 | `lint` | Run Vale and Harper if installed |
 | `export docx`, `epub`, `pdf`, or `all` | Build the book. Add `--draft` to allow research flags. For `pdf`, add `--trim 6x9`, `--style nonfiction` or `--recto` |
 
@@ -112,7 +114,7 @@ When the user asks to start a new book project or "initialize the memory bank", 
      > *"Would you like me to install `calligraph-sensei`? It can polish chapters, enhance sensory language, and vary sentence structure."*
      On yes, use your shell tool to run: `npx skills add https://github.com/kshanxs/skill-dojo --skill calligraph-sensei`
    - Never install without a clear yes. If the author declines, continue and do not ask again.
-1. Copy `assets/book-memory-bank/` to `book-memory-bank/` in the project root. Create `Chapters/`, `Outlines/Chapter_Outlines/`, `Research/`, `Revisions/`, and `Manuscript/` in the project root. Copy `Core/Templates/research_tracker_template.md` to `Research/research_tracker.md`.
+1. Copy `assets/book-memory-bank/` to `book-memory-bank/` in the project root. Create `Chapters/`, `Outlines/Chapter_Outlines/`, `Research/`, `Revisions/`, `Summaries/`, and `Manuscript/` in the project root. Copy `Core/Templates/research_tracker_template.md` to `Research/research_tracker.md`; for a source-heavy book copy `Core/Templates/research_ledger_template.md` to `Research/research_ledger.md`.
 2. Read `references/author_rules.md` to adopt the persona of a master author, then apply the style precedence above.
 3. Help the user establish the foundational elements (concept, style, characters) by discussing the book's plan.
 4. Use `references/character_worldbuilding_tables.md` for structured character profiles and worldbuilding tables when building out characters and settings. Offer to create `character_arcs.md`, `themes_and_motifs.md`, or a `world_gita.md` (or `tech_gita.md` / `lore_gita.md` for detailed tech/magic/lore) using the templates in `assets/book-memory-bank/Core/Templates/`.
@@ -125,7 +127,7 @@ When the user asks to outline or write chapters:
 1. **Initialize the Smart-Reading Protocol:** 
    - Read `book-memory-bank/Core/activeContext.md` and check for companion skills as described in Workflow 1.
    - **Dojo Synergy:** If `research-dojo` is installed, enable **Factual Audit Mode**. Scan the project's `Research/` directory for any Dojo audit files (e.g., `dojo_dossier.md` or `paper_audit_[name].md`). Ingest these as primary factual sources and record the active integration status in `activeContext.md`.
-   - Use the `Memory Status & File Index` in `activeContext.md` and the task loading table in `references/book_memory_protocol.md` to decide which other files to load.
+   - Use the `Memory Status & File Index` in `activeContext.md` and the task loading table in `references/book_memory_protocol.md` to decide which other files to load. In a long manuscript run `book.py status` at the start of a session, and `book.py context <chapter>` to load a chapter's context within a token budget.
 2. Adopt the instructions in `references/author_rules.md` for generating high-quality narrative prose, realistic dialogue, and engaging scenes.
 3. Consult `references/chapter_craft.md` for chapter structure templates, opening/closing formulas, and engagement techniques appropriate to the book type.
 4. **For children's books (ages 2–9):** Also consult `references/childrens_book_craft.md` for age-appropriate vocabulary, rhyming/meter, illustration notes, and educational integration.
@@ -146,7 +148,7 @@ If the user asks YOU (the AI) to compile or combine the book (rather than runnin
 Maintaining the Book Memory Bank is essential for consistency. You must seamlessly and *automatically* update the memory bank whenever substantive writing is done. No scripts or manual user steps should be required.
 1. Consult `references/book_memory_protocol.md` for the strict rules on how and when to update the memory bank files.
 2. Keep `Core/continuity_ledger.md` current with characters, deaths, promises, secrets, and fixed facts.
-3. Consult `references/memory_update_prompts.md` for specific criteria on what changes should trigger file modifications (e.g., character traits, plot developments, world-building).
+3. Consult `references/memory_update_prompts.md` for specific criteria on what changes should trigger file modifications (e.g., character traits, plot developments, world-building). After each chapter, write `Summaries/chapter-NNN.md` from `Core/Templates/chapter_summary_template.md`, and append creative or structural decisions to `Core/decisions.md` (append-only).
 4. If the user explicitly says "update memory bank", perform a comprehensive audit and update across all memory files based on the most recent chapter or outline. Always provide a clear summary of which files were updated and what changed.
 
 ### 5. Chapter Review & Revision

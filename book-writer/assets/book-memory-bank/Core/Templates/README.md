@@ -14,5 +14,10 @@ Starting points for optional planning and tracking documents. Your assistant cop
 | `world_gita_template.md` | `book-memory-bank/Core/world_gita.md` |
 | `research_tracker_template.md` | `Research/research_tracker.md` |
 | `beta_reader_log_template.md` | `Research/beta_reader_log.md` |
+| `chapter_summary_template.md` | `Summaries/chapter-001.md` |
+| `research_ledger_template.md` | `Research/research_ledger.md` |
+| `continuity_ledger_zh.md` | `book-memory-bank/Core/continuity_ledger.md` (Chinese manuscripts) |
+
+The decision log lives at `book-memory-bank/Core/decisions.md` and is copied with the bank.
 
 Feel free to add, remove, or change sections to suit your book.

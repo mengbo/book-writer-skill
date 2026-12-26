@@ -423,3 +423,17 @@ For every spinoff chapter or outline completion:
 - `<spinoff-name>/book-memory-bank/Core/activeContext.md` — ALWAYS updated
 - `<spinoff-name>/book-memory-bank/Core/progress.md`
 - Spinoff's `activeContext.md` **Proposed Parent Canon Additions** section
+
+---
+
+## Summaries, decisions, status and context packs
+
+Four additions keep a long manuscript manageable:
+
+- **Chapter summaries.** After a chapter is drafted or revised, write `Summaries/chapter-NNN.md` from `Core/Templates/chapter_summary_template.md` (300–800 字, or about 150–300 words). Record what happened, state changes, new facts, open questions and the handoff to the next chapter. Never paste chapter prose. Earlier chapters are read through their summaries, not their full text.
+- **Decision log.** Append creative and structural decisions to `Core/decisions.md` (date, decision, reason, chapters affected, reversible). It is append-only: do not rewrite old rows when a later decision changes course; add a new row that says so.
+- **Project status.** `book.py status` lists missing core files, chapters without an outline, missing or stale summaries (older than the chapter file), and open `[NEED RESEARCH]` flags. `--strict` exits nonzero on warnings.
+- **Context pack.** `book.py context <chapter>` assembles the chapter's outline, core files, decisions, previous summaries, the current draft (`--include-draft`) and any `--include` files within a token budget (default 48,000, estimated as one token per Han character and four characters per token otherwise). If a file must be shortened, the middle is cut (70% head, 30% tail) and listed in the integrity report. `Core/world_and_characters.md` is **never** cut: if it does not fit, split it first (`world_lore.md`) or raise `--budget`. The output path must stay inside the project.
+
+Research that relies on sources can also keep `Research/research_ledger.md` (from `Core/Templates/research_ledger_template.md`): claims with evidence, source IDs and a status (`unverified` / `verified` / `disputed` / `remove`). It complements, and does not replace, `[NEED RESEARCH]` flags and `Research/research_tracker.md`.
+

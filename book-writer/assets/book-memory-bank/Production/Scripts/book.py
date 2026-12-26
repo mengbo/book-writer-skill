@@ -10,6 +10,8 @@ Commands:
     voice FILE [FILE]    Learn the author's style from their own writing
     continuity           Check the story against the continuity ledger
     proofread            Check Chinese copy-editing basics (punctuation, brackets, typos)
+    status               Project health check (core files, outlines, summaries, research flags)
+    context CHAPTER      Assemble a token-budgeted context pack for one chapter
     lint                 Run Vale and Harper if they are installed
     export [docx|epub|pdf|all] [--draft]   Build the finished book
 
@@ -31,6 +33,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # local imports must not leave a __pycache__ in the author's project
+import context_pack
 import ledger
 import rules_zh
 import textstats
@@ -950,6 +953,98 @@ def command_continuity(_args):
     return 1 if errors else 0
 
 
+STATUS_CORE_FILES = (
+    "book-memory-bank/Core/projectbrief.md", "book-memory-bank/Core/story_structure.md",
+    "book-memory-bank/Core/world_and_characters.md", "book-memory-bank/Core/continuity_ledger.md",
+    "book-memory-bank/Core/activeContext.md", "book-memory-bank/Core/progress.md",
+    "book-memory-bank/Core/decisions.md", "book-memory-bank/Style/style_guide.md",
+)
+
+
+def outline_path(chapter_path):
+    return PROJECT / "Outlines" / "Chapter_Outlines" / (chapter_path.stem + "_Outline.md")
+
+
+def summary_path(chapter_path):
+    stem = chapter_path.stem.lower()
+    match = re.match(r"^chapter[\s_.-]*0*(\d+)$", stem)
+    name = "chapter-%03d.md" % int(match.group(1)) if match else stem + ".md"
+    return PROJECT / "Summaries" / name
+
+
+def command_status(args):
+    chinese = book_language() == "zh"
+    warnings = []
+    for relative in STATUS_CORE_FILES:
+        if not (PROJECT / relative).is_file():
+            warnings.append("缺少核心文件：" + relative if chinese else "missing core file: " + relative)
+    chapters = book_chapters() if CHAPTERS.is_dir() else {}
+    rows, total, chapter_warnings = [], 0, 0
+    for key, path in chapters.items():
+        units = sum(word_count(item.text) for item in parse_prose(read_text(path)))
+        total += units
+        flags = []
+        if not outline_path(path).is_file():
+            flags.append("缺大纲" if chinese else "missing outline")
+        summary = summary_path(path)
+        if not summary.is_file():
+            flags.append("缺摘要" if chinese else "missing summary")
+        elif summary.stat().st_mtime < path.stat().st_mtime:
+            flags.append("摘要早于草稿" if chinese else "summary older than draft")
+        chapter_warnings += bool(flags)
+        rows.append((label(key), units, flags))
+    flags_count = len(research_flags()) if CHAPTERS.is_dir() else 0
+    unit = "字" if chinese else "words"
+    if chinese:
+        print(f"项目体检：{len(chapters)} 章，{total:,} {unit}")
+        for name, units, flags in rows:
+            suffix = "（" + "；".join(flags) + "）" if flags else ""
+            print(f"  {name}: {units:,} {unit}{suffix}")
+        print(f"  [NEED RESEARCH] 待解决：{flags_count} 个")
+        if warnings:
+            print("\n警告：")
+            for item in warnings:
+                print(f"  - {item}")
+        else:
+            print("\n核心文件齐全。")
+        if not rows:
+            print("\n还没有章节。")
+    else:
+        print(f"Project status: {len(chapters)} chapter(s), {total:,} {unit}")
+        for name, units, flags in rows:
+            suffix = " (" + ", ".join(flags) + ")" if flags else ""
+            print(f"  {name}: {units:,} {unit}{suffix}")
+        print(f"  open [NEED RESEARCH] flags: {flags_count}")
+        if warnings:
+            print("\nWarnings:")
+            for item in warnings:
+                print(f"  - {item}")
+        else:
+            print("\nCore files present.")
+    return 1 if args.strict and (warnings or chapter_warnings) else 0
+
+
+def command_context(args):
+    try:
+        packet, _notes, used = context_pack.build_pack(
+            PROJECT, args.chapter, budget=args.budget, previous=args.previous,
+            includes=args.include or [], include_draft=args.include_draft)
+    except ValueError as error:
+        raise BookError(str(error))
+    if args.output:
+        target = Path(args.output)
+        if not target.is_absolute():
+            target = PROJECT / target
+        target = target.resolve()
+        if target != PROJECT and PROJECT not in target.parents:
+            raise BookError("--output 必须位于项目目录内。")
+        write_atomic(target, packet)
+        print(f"上下文包已写入 {target}（估算 {used:,} tokens）")
+    else:
+        print(packet)
+    return 0
+
+
 def command_proofread(args):
     chapters = select_chapters(args.chapters)
     if not chapters:
@@ -1328,6 +1423,20 @@ def main(argv=None):
     proofread.add_argument("chapters", nargs="*", help="chapter numbers, or 第三章 (default: all)")
     proofread.add_argument("--json", action="store_true", help="print JSON for other tools")
     proofread.set_defaults(run=command_proofread)
+    status = commands.add_parser("status", help="project health check")
+    status.add_argument("--strict", action="store_true", help="exit nonzero on warnings")
+    status.set_defaults(run=command_status)
+    context = commands.add_parser("context", help="assemble a token-budgeted context pack for one chapter")
+    context.add_argument("chapter", help="chapter number such as 3, or a file stem such as Chapter03")
+    context.add_argument("--budget", type=int, default=context_pack.DEFAULT_BUDGET,
+                         help="token budget (default %d)" % context_pack.DEFAULT_BUDGET)
+    context.add_argument("--previous", type=int, default=2,
+                         help="how many previous chapter summaries to include (default 2)")
+    context.add_argument("--include", action="append", default=[], metavar="PATH",
+                         help="extra project file to include (repeatable)")
+    context.add_argument("--include-draft", action="store_true", help="include the chapter's current draft")
+    context.add_argument("--output", help="write the pack to a file inside the project instead of stdout")
+    context.set_defaults(run=command_context)
     commands.add_parser("lint", help="run Vale and Harper if installed").set_defaults(run=command_lint)
     export = commands.add_parser("export", help="build Word, EPUB and print PDF files")
     export.add_argument("format", nargs="?", choices=["docx", "epub", "pdf", "all"], default="docx")

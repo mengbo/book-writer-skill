@@ -213,3 +213,25 @@ When reporting to a Chinese author, these are the usual names for the specialize
 | Prose Polish | 文字打磨 |
 | Tension & Pacing | 张力与节奏 |
 | Line edit / proofread | 校对（可先跑 `book.py proofread`） |
+
+---
+
+## Five-layer revision protocol (adapted from write-book, Apache-2.0)
+
+Revise top-down. **Do not spend line-level effort while the structure can still change.**
+
+1. **Book contract (书籍合同).** Check that audience, core promise, genre, scope and ending agree. Delete material that serves a different book.
+2. **Whole-book structure (全书结构).** Read only the outline, the chapter index and all chapter summaries. Check order, repetition, gaps, pacing and promises kept. No line editing at this layer.
+3. **Chapter and scene / argument (章节与场景、论证).** Check each chapter against its chapter contract. Fiction: goal, resistance, choice, cost, change of state. Non-fiction: question, claim, evidence, limits, inference.
+4. **Continuity and facts (连续性与事实).** Check the continuity ledger, the character bible and the research ledger. Fix timeline, states, terms, numbers, quotations and sources. Resolve every conflict one of three ways: change the text, update the fact layer, or keep it and explain why.
+5. **Style and proofreading (文风与校对).** Last: paragraph order, sentence rhythm, repeated words, empty phrases, grammar, punctuation and format. For Chinese run `book.py audit` and `book.py proofread`. Read a sample aloud against `Style/style_guide.md`.
+
+Before revising, **freeze a baseline** (a snapshot in `Revisions/`) and pick a few verifiable goals; do not let "make it better overall" be the only goal. Before a change that crosses chapters, write an **impact list**: what changes, where the fact lives, chapters directly and indirectly affected, summaries to refresh, and how to verify.
+
+**Done test (完成判据)** — all five must hold:
+- the target problem has before/after evidence or a check result;
+- every changed chapter's summary in `Summaries/` has been refreshed;
+- the continuity and research ledgers have no unexplained conflicts;
+- the chapter index / progress reflects the real state;
+- new exports pass format and eye checks.
+
