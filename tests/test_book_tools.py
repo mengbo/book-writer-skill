@@ -296,9 +296,9 @@ class ChineseTests(Base):
         self.assertIn("not recognised", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
-    def test_chinese_ledger_is_not_called_agreeing(self):
+    def test_unrecognised_ledger_is_not_called_agreeing(self):
         self.book.chapter("Chapter01", ZH)
-        self.book.ledger("# 连续性账本\n\n## 人物\n\n| 姓名 | 别名 | 死于 |\n|---|---|---|\n| 林黛玉 | 颦儿 | 第 2 章 |\n")
+        self.book.ledger("# 笔记\n\n## 随手记\n\n| 项目 | 内容 |\n|---|---|\n| 甲 | 乙 |\n")
         result = self.book.run("continuity")
         self.assertEqual(result.returncode, 0)
         self.assertIn("nothing was checked", result.stdout)
@@ -319,6 +319,72 @@ class ChineseTests(Base):
         self.assertEqual(result.returncode, 1)
         self.assertIn("字", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+
+ZH_LEDGER = """# 连续性账本
+
+## 人物
+
+| 姓名 | 别名 | 死于 | 备注 |
+|---|---|---|---|
+| 林黛玉 | 颦儿 | 第 2 章 | |
+| 明 | | 第 1 章 | |
+
+## 承诺
+
+| 承诺 | 关键词 | 埋于 | 兑于 | 备注 |
+|---|---|---|---|---|
+| 玉佩之谜 | 玉佩、旧信 | 第 3 章 | 第 1 章 | |
+
+## 秘密
+
+| 秘密 | 关键词 | 人物 | 得知于 |
+|---|---|---|---|
+| 身世之谜 | 玉佩 | 林黛玉 | 第 3 章 |
+
+## 事实
+
+| 对象 | 属性 | 值 | 自 |
+|---|---|---|---|
+| 林黛玉 | 发色 | 黑 | |
+| 林黛玉 | 发色 | 黑色 | 第 2 章 |
+"""
+
+
+class ChineseContinuityTests(Base):
+    def test_chinese_ledger_finds_contradictions(self):
+        self.book.ledger(ZH_LEDGER)
+        self.book.chapter("Chapter01", "林黛玉捧着一块玉佩，站在窗前。林黛玉有一头雪白的长发，眼神很亮。\n\n林戴玉走了进来。")
+        self.book.chapter("Chapter02", "林黛玉没有说话。")
+        self.book.chapter("Chapter03", "颦儿站在门口，明已经走远了。")
+        result = self.book.run("continuity")
+        self.assertEqual(result.returncode, 1)
+        out = result.stdout
+        for text in ("pays off in Chapter 1 before it is planted in Chapter 3",
+                     "林黛玉 appears after dying in Chapter 2",
+                     "linked to '身世之谜' before learning it in Chapter 3",
+                     "发色 should be 黑",
+                     "'林戴玉' 与账本人名 '林黛玉' 只差一个字",
+                     "'明' is a one-character name"):
+            self.assertIn(text, out, out)
+        self.assertNotIn("明 appears after dying", out)
+        # 黑 and 黑色 are the same colour, so that is not a contradiction
+        self.assertNotIn("both '黑' and '黑色'", out)
+
+    def test_chinese_ledger_with_nothing_to_report_is_quiet(self):
+        self.book.ledger("## 人物\n\n| 姓名 | 别名 | 死于 |\n|---|---|---|\n| 林黛玉 | | |\n")
+        self.book.chapter("Chapter01", "林黛玉走了进来。")
+        result = self.book.run("continuity")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("agrees", result.stdout)
+        self.assertNotIn("nothing was checked", result.stdout)
+
+    def test_chinese_heading_with_only_a_death_column_is_enough(self):
+        self.book.ledger("## 人物\n\n| 姓名 | 死于 |\n|---|---|\n| 林黛玉 | 第 1 章 |\n")
+        self.book.chapter("Chapter02", "林黛玉走了进来。")
+        result = self.book.run("continuity")
+        # 人物 is recognised, so the death is checked; 林黛玉 does appear after Chapter 1
+        self.assertIn("林黛玉 appears after dying in Chapter 1", result.stdout)
 
 
 if __name__ == "__main__":

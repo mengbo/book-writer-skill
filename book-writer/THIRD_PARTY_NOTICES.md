@@ -36,6 +36,25 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Calibration Corpus
+
+The Chinese calibration corpus under [tests/corpus/zh/](../tests/corpus/zh/README.md) holds two kinds of text.
+
+**Public-domain human texts** from Project Gutenberg, traditional originals converted to simplified Chinese with OpenCC `t2s` for threshold calibration. Each file records its author, first publication year, author's death year and source URL in its front matter.
+
+| Work | Author (died) | Source |
+|---|---|---|
+| 《呐喊·故乡》《呐喊·狂人日记》 | 鲁迅 (1936) | https://www.gutenberg.org/ebooks/27166 |
+| 《朝花夕拾·藤野先生》《朝花夕拾·阿长与山海经》 | 鲁迅 (1936) | https://www.gutenberg.org/ebooks/25271 |
+| 《沉沦》（第一至三节） | 郁达夫 (1945) | https://www.gutenberg.org/ebooks/27636 |
+| 《老残游记》第一回、第二回 | 刘鹗 (1909) | https://www.gutenberg.org/ebooks/23850 |
+| 《二十年目睹之怪现状》第二回 | 吴趼人 (1910) | https://www.gutenberg.org/ebooks/24099 |
+| 《恨海》第一回 | 吴趼人 (1910) | https://www.gutenberg.org/ebooks/23865 |
+| 《文明小史》第一回 | 李伯元 (1906) | https://www.gutenberg.org/ebooks/25379 |
+| 《孽海花》第二回 | 曾朴 (1935) | https://www.gutenberg.org/ebooks/25128 |
+
+**LLM-generated fixtures** in `tests/corpus/zh/ai/` were written for this repository as typical AI-sounding first drafts and are released under the repository's MIT License.
+
 ## Optional Tools
 
 Book Writer can call these tools when a user has installed them. They are not included in this repository and keep their own licenses.

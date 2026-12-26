@@ -29,7 +29,8 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
-sys.dont_write_bytecode = True  # importing textstats must not leave a __pycache__ in the author's project
+sys.dont_write_bytecode = True  # local imports must not leave a __pycache__ in the author's project
+import ledger
 import textstats
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -641,8 +642,6 @@ def command_voice(args):
 
 # ---------------------------------------------------------------- Continuity
 
-LEDGER_SECTIONS = ("characters", "promises", "secrets", "facts")
-COLORS = set("amber black blond blonde blue brown chestnut copper dark gold golden gray green grey hazel red silver violet white".split())
 NOT_NAMES = set(
     "about after again also always another before being both could down during each even every first from have here "
     "just last later like many more most much never next nothing once only other over perhaps same since some still "
@@ -673,11 +672,12 @@ def parse_tables(text):
 
 
 def split_list(text):
-    return [item.strip() for item in (text or "").split(",") if item.strip() and not item.strip().startswith("[")]
+    return [item.strip() for item in re.split(r"[,，、;；]", text or "")
+            if item.strip() and not item.strip().startswith("[")]
 
 
 def contains(term, text):
-    return re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.IGNORECASE)
+    return ledger.find_term(term, text)
 
 
 def edit_distance(first, second):
@@ -695,20 +695,15 @@ def check_continuity():
     errors, warnings, notes = [], [], []
     if not LEDGER.is_file():
         return errors, warnings, ["No continuity ledger found, so continuity was not checked."]
-    tables = parse_tables(read_text(LEDGER))
+    # Chinese ledgers use Chinese section and column headings; both map onto the canonical names.
+    tables = ledger.canonical_tables(parse_tables(read_text(LEDGER)))
     chapters = {key: parse_prose(read_text(path)) for key, path in book_chapters().items()}
     full = {key: "\n".join(item.text for item in value) for key, value in chapters.items()}
 
     # Say so when nothing was compared, instead of reporting that all is well.
-    if not any(section in tables for section in LEDGER_SECTIONS):
+    if not any(section in tables for section in ledger.LEDGER_SECTIONS):
         notes.append("No recognised ledger sections (characters, promises, secrets, facts) were found, "
                      "so nothing was checked. The ledger needs those section headings and table columns.")
-    languages = {textstats.language(text) for text in full.values()}
-    if "zh" in languages:
-        notes.append("连续性检查目前只识别英文账本表头与英文词边界，中文章节未与账本比对。")
-    elif languages - {"en"}:
-        notes.append("The continuity check reads English ledger headings and English word boundaries only; "
-                     "chapters in other languages were not compared with the ledger.")
 
     def reference(row, column, owner):
         raw = row.get(column, "")
@@ -720,13 +715,17 @@ def check_continuity():
                           "Use a form like 'Ch 3', '第 3 章' or '第三章'.")
         return key
 
-    known = set()
+    known, all_names, short_terms = set(), [], set()
     for row in tables.get("characters", []):
         name = row.get("name", "")
         aliases = split_list(row.get("aliases"))
-        terms = [name] + aliases
+        terms = [term for term in [name] + aliases if term.strip()]
         for term in terms:
+            all_names.append(term.strip())
+            if ledger.is_short_cjk(term):
+                short_terms.add(term.strip())
             known.update(token.lower() for token in WORD.findall(term))
+        searchable = [term for term in terms if not ledger.is_short_cjk(term)]
         death = reference(row, "dies in", name)
         if death is None:
             continue
@@ -734,11 +733,14 @@ def check_continuity():
             if key <= death:
                 continue
             for paragraph in paragraphs:
-                match = next((found for found in (contains(term, paragraph.narration) for term in terms) if found), None)
+                match = next((found for found in (contains(term, paragraph.narration) for term in searchable) if found), None)
                 if match:
                     line = paragraph.line_at(match.start())
                     warnings.append(f"{label(key)}, line {line}: {name} appears after dying in {label(death)}. Is this a memory or flashback?")
                     break
+    for term in sorted(short_terms):
+        warnings.append(f"'{term}' is a one-character name, which is too short to search reliably. "
+                        "Use the full name, or leave the one-character form out of the ledger.")
 
     for row in tables.get("promises", []):
         title = row.get("promise", "")
@@ -775,24 +777,22 @@ def check_continuity():
         grouped[(subject, attribute.lower())].append((since, row.get("value", "")))
     for (subject, attribute), values in grouped.items():
         values.sort(key=lambda item: item[0])
+        kind = ledger.attribute_kind(attribute)
         for (first, one), (second, two) in zip(values, values[1:]):
-            if first == second and one.lower() != two.lower():
+            if first == second and not ledger.values_match(one, two, kind):
                 errors.append(f"{subject}'s {attribute} is both '{one}' and '{two}' from the same point in the story.")
-        noun = {"eyes": r"eyes?", "eye color": r"eyes?", "eye colour": r"eyes?", "hair": r"hair"}.get(attribute)
-        if not noun:
+        if not kind:
             continue
         for key, text in full.items():
             current = next((value for since, value in reversed(values) if since <= key), None)
-            canon = {word.lower() for word in WORD.findall(current or "")} & COLORS
-            if not canon:
+            allowed = ledger.value_colors(current or "", kind)
+            if not allowed:
                 continue
             for sentence in sentences(text):
-                if not contains(subject, sentence) or not re.search(rf"\b{noun}\b", sentence, re.IGNORECASE):
+                if not contains(subject, sentence) or not ledger.has_attribute(sentence, kind):
                     continue
-                stated = {word.lower() for word in WORD.findall(sentence)} & COLORS
-                normalized = {"grey" if word == "gray" else word for word in stated}
-                allowed = {"grey" if word == "gray" else word for word in canon}
-                if normalized and not normalized & allowed:
+                stated = ledger.color_words(sentence, kind)
+                if stated and not stated & allowed:
                     warnings.append(f"{label(key)}: {subject}'s {attribute} should be {current}: {sentence[:90]}")
 
     if known:
@@ -810,6 +810,13 @@ def check_continuity():
                     suspects[word] = (token, match, key)
         for token, match, key in suspects.values():
             warnings.append(f"{label(key)}: '{token}' looks like a misspelling of '{match.title()}'.")
+
+    # Chinese names have no capitals to drift, so look for a name-like window that differs by one character.
+    cjk_names = sorted({name for name in all_names if textstats.han_count(name) >= 3})
+    if cjk_names:
+        for key, text in full.items():
+            for variant, name in ledger.cjk_typo_candidates(cjk_names, text):
+                warnings.append(f"{label(key)}：'{variant}' 与账本人名 '{name}' 只差一个字，是否写错？")
     return errors, warnings, notes
 
 

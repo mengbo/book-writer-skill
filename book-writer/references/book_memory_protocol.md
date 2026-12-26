@@ -95,7 +95,7 @@ Core files:
  - book-memory-bank/Core/story_structure.md (purpose and narrative patterns)
  - book-memory-bank/Core/world_and_characters.md (setting and character profiles)
  - book-memory-bank/Core/world_gita.md (optional world tech/magic/lore bible)
- - book-memory-bank/Core/continuity_ledger.md (checkable characters, deaths, promises, secrets, and facts)
+ - book-memory-bank/Core/continuity_ledger.md (checkable characters, deaths, promises, secrets, and facts; for Chinese manuscripts use the Chinese headings from `assets/book-memory-bank/Core/Templates/continuity_ledger_zh.md`, which `book.py` reads as well)
  - book-memory-bank/Core/activeContext.md (current status)
  - book-memory-bank/Core/progress.md (completion tracker)
 
