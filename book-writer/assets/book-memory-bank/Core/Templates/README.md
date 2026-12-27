@@ -18,6 +18,20 @@ Starting points for optional planning and tracking documents. Your assistant cop
 | `research_ledger_template.md` | `Research/research_ledger.md` |
 | `continuity_ledger_zh.md` | `book-memory-bank/Core/continuity_ledger.md` (Chinese manuscripts) |
 
+### Technical and professional books (`Profile: technical`)
+
+Use these templates instead of the narrative ones when the brief sets `**Profile**: technical` (or the Genre/Category clearly names a technical/professional book). English templates have no suffix; Chinese templates end in `_zh.md`.
+
+| Template | Save as |
+|---|---|
+| `technical_style_guide_template.md` / `technical_style_guide_zh.md` | `book-memory-bank/Style/style_guide.md` |
+| `technical_reference_template.md` / `technical_reference_zh.md` | `book-memory-bank/Core/technical_reference.md` (replaces `world_and_characters.md`) |
+| `technical_chapter_outline_template.md` / `technical_chapter_outline_zh.md` | `Outlines/Chapter_Outlines/Chapter01_Outline.md` or `第一章_Outline.md` |
+| `technical_chapter_summary_template.md` / `technical_chapter_summary_zh.md` | `Summaries/chapter-001.md` |
+| `technical_continuity_ledger.md` / `technical_continuity_ledger_zh.md` | `book-memory-bank/Core/continuity_ledger.md` |
+| `research_ledger_template.md` | `Research/research_ledger.md` |
+| `research_tracker_template.md` | `Research/research_tracker.md` |
+
 The decision log lives at `book-memory-bank/Core/decisions.md` and is copied with the bank.
 
 Feel free to add, remove, or change sections to suit your book.

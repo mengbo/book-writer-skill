@@ -56,6 +56,7 @@
   contents: false,               // a contents page; usual for non-fiction, rare for novels
   language: "zh",
   region: "CN",
+  technical: false,              // code-block, inline-code and table treatment for technical books
   body,
 ) = {
   set document(title: title, author: author)
@@ -104,6 +105,12 @@
     }
   }
   show figure.caption: set text(size: .85em)
+  if technical {
+    show raw.where(block: true): it => block(width: 100%, fill: luma(245), inset: 7pt, radius: 2pt,
+      breakable: true, text(size: .86em, it))
+    show raw.where(block: false): set text(size: .9em)
+    show table: set text(size: .88em)
+  }
 
   // Title page.
   page(header: none, footer: none)[

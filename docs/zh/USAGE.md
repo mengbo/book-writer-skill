@@ -53,7 +53,7 @@ python3 book-memory-bank/Production/Scripts/book.py check         # 以上全部
 | `continuity` | 用账本核对章节 |
 | `proofread [章节…] [--json]` | 中文校对（重复标点、半角标点、括号配对、空格、常见错别字） |
 | `lint` | 若装了 Vale / Harper 则运行（英文工具，中文效果有限） |
-| `export docx\|epub\|pdf\|all [--draft] [--trim 32k] [--style fiction] [--recto] [--lang zh\|en]` | 导出成稿 |
+| `export docx\|epub\|pdf\|all [--draft] [--trim 32k] [--style fiction\|nonfiction\|technical\|early-reader] [--recto] [--lang zh\|en]` | 导出成稿；技术书项目默认 `--style technical` |
 
 退出码：发现问题时 `continuity` 返回 1，其余命令正常为 0。
 
@@ -167,7 +167,20 @@ python3 book-memory-bank/Production/Scripts/book.py export docx
     └── Production/            Scripts/、Print/、Vale/、AI_Generation/
 ```
 
-## 12. 文档索引
+## 12. 技术/专业书（技术档）
+
+在 `book-memory-bank/Core/projectbrief.md` 写 `**Profile**: technical`，或在 `Genre` / `Category` 中写明“技术专著 / 专业技术 / 技术手册 / engineering handbook / programming / reference”等，book.py 会启用技术档（英文和中文书都支持）。技术档：
+
+- 初始化跳过小说式 Story Forge 提问，按 `references/technical_book_craft.md` 确认范围、读者、系统/标准/版本与结构；
+- 中文技术书另读 `references/chinese_technical_book_craft.md`；英文技术书只读核心文档；
+- 模板改用 `Core/Templates/technical_*`（英文无后缀，中文 `_zh.md`）：风格指南、章节大纲、章节摘要、技术参考（存为 `Core/technical_reference.md`，替代 `world_and_characters.md`）、只含“事实”表的连续性账本；
+- `audit` 只启用技术写作相关规则，跳过小说套话、对白和叙事节奏启发式，并遮罩围栏代码、行内代码、URL 和路径；
+- `proofread` 同样跳过行内代码、URL 和路径；
+- `context` 把 `Core/technical_reference.md` 纳入核心文件且不截断；`status` 按技术书核心文件检查；
+- `export pdf` 对技术书默认使用 `--style technical`（也可显式指定），代码块、行内代码与表格有单独样式，配合 `--trim a4` 或 `--trim 16k` 更适合技术书；
+- 技术书不启用 `author_rules.md` 小说人设、`study_guide_craft.md` 应试流程和 `popscience_history_rules.md` 的“禁止代码/公式”规则。
+
+## 13. 文档索引
 
 - [汉化计划与决策记录](./PLAN.md)
 - [中文规则校准报告](./calibration.md)

@@ -2,6 +2,8 @@
 
 Use this checklist after drafting a chapter (or set of chapters) to ensure quality, consistency, and engagement before moving forward. The AI should run through these checks automatically during review; authors can use it for manual review too.
 
+> **Technical or professional books:** follow the review order and done criteria in `references/technical_book_craft.md` (facts/sources → structure/logic → terminology → clarity → prose → proofread). Scene, character, dialogue and tension gates below do not apply.
+
 ---
 
 ## Story & Narrative

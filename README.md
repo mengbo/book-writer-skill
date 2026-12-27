@@ -52,7 +52,7 @@ Python 3.8+ powers the book checks, and [Pandoc](https://pandoc.org/installing.h
 ## ✨ What you get
 
 - 🧠 **Lasting memory:** characters, plot, world, and progress carry across sessions.
-- ✍️ **Craft for your genre:** fiction, non-fiction, history, popular science, and children's books.
+- ✍️ **Craft for your genre:** fiction, non-fiction, history, popular science, children's books, and technical/professional books (`Profile: technical`: technical style guide, templates, code/URL masking, technical audit profile, facts-only ledger).
 - 🗺️ **Story planning:** outlines, pacing blueprints, scene cards, and character arcs.
 - 🔍 **Careful revision:** focused passes, with a backup before every edit.
 - 📦 **Publishing kit:** blurbs, synopses, query letters, and cover prompts.

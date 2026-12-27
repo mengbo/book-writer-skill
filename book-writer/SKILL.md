@@ -3,6 +3,7 @@ name: book-writer
 description: |
  Comprehensive book writing assistant and memory maintainer. Use when tasked with:
  - Writing books, novels, fiction, non-fiction, biography, memoir, popular science, or any long-form manuscript
+ - Writing technical or professional books: engineering monographs, systems/network administration, programming, standards-based references, handbooks, manuals, or any book with code, configuration, tables, figures, and verified technical claims
  - Creating characters, outlining chapters, building worlds
  - Drafting, reviewing, or revising chapters
  - Writing children's books, picture books, rhyming stories, or songs for ages 2–9
@@ -16,7 +17,7 @@ description: |
  - Writing study guides, exam notes, revision guides, or textbooks from a syllabus, with past question indexes and labelled diagrams
  - Laying out a printed book for any genre: trim size, margins, chapter openers, running heads, figures, and a page-fill check
  - Any request involving book chapters, manuscripts, or story development
- - 中文写书：写小说、非虚构、传记、童书、教材、网络小说；大纲、章节、润色、去 AI 味、连续性检查、校对、导出 Word / EPUB / PDF
+ - 中文写书：写小说、非虚构、传记、童书、教材、网络小说、技术专著、专业技术书、技术手册；大纲、章节、润色、去 AI 味、连续性检查、校对、导出 Word / EPUB / PDF
 
  Provides specialized guidelines to write like a master author while maintaining an automated book memory bank to preserve context across sessions. Includes children's book writing, parallel chapter workflows, and multi-genre support.
 ---
@@ -47,6 +48,8 @@ This skill has many reference files. Do NOT pre-load them all. Use **lazy loadin
 | `references/chinese_humanizing_prose.md` | Chinese manuscripts: de-AI pass, clichés, AI-sounding prose |
 | `references/chinese_publishing.md` | Chinese submissions, publishing workflow, AI-content labelling rules |
 | `references/chinese_genres.md` | Chinese genre conventions: web fiction, chapter novels, children's books, study guides |
+| `references/technical_book_craft.md` | Technical or professional books: engineering, systems, code, standards, reference, handbooks |
+| `references/chinese_technical_book_craft.md` | Chinese technical/professional manuscripts (read together with `technical_book_craft.md`) |
 | `references/cold_reader.md` | Running a cold read on an important chapter |
 | `references/spinoff_guide.md` | Only for spinoff projects |
 | `references/opening_chapter_checklist.md` | Only when reviewing Chapter 1 |
@@ -73,7 +76,9 @@ This skill has many reference files. Do NOT pre-load them all. Use **lazy loadin
 
 **File names.** Use `Chapters/Prologue.md`, `Chapters/Chapter01.md`, `Chapters/Interlude01.md` (read after Chapter 1), and `Chapters/Epilogue.md`. Use `Outlines/Chapter_Outlines/Chapter01_Outline.md` for outlines. Chinese names are read the same way: `序章.md` / `楔子.md`, `第一章.md` or `第一章 雪夜.md`, `间章01.md` or `间章一.md`, `尾声.md` / `后记.md`; old copies such as `第一章_旧稿.md` are skipped. Pick one naming style per book (Chinese for Chinese manuscripts, ASCII otherwise). Outlines may use the chapter's own stem (`第一章 雪夜_Outline.md`) or the canonical one (`Chapter01_Outline.md`); summaries are `Summaries/chapter-001.md`, `prologue.md`, `interlude-001.md`, `epilogue.md`. A chapter name that still cannot be read is reported, never skipped silently.
 
-**Chinese manuscripts.** Write the continuity ledger in Chinese and start from `assets/book-memory-bank/Core/Templates/continuity_ledger_zh.md`; its section and column headings (人物 / 承诺 / 秘密 / 事实, 姓名 / 死于 / 埋于 / 兑于 / 得知于 / 对象 / 属性 / 值 / 自) are recognised by `book.py`, and chapter references accept `第 3 章` or `第三章`. `book.py audit` has a Chinese rule set (79 rules, report in Chinese): book-prose limits by default, and tighter web-fiction limits when the brief's Genre names a web genre such as 玄幻, 仙侠 or 言情. `book.py proofread` checks Chinese copy-editing basics. For Chinese books read `references/chinese_punctuation_guide.md`, `references/chinese_humanizing_prose.md`, `references/chinese_genres.md`, and `references/chinese_publishing.md` (submission, publishing workflow, AI-content labelling); the Chinese sections appended to the other references apply too. Write to the author in Chinese, with mainland punctuation (。，、；：“”《》——……) and 全角 forms. Audit hits are prompts to read, not proof of AI writing. A language without a rule set is reported as not checked, never as clean.
+**Chinese manuscripts.** Write the continuity ledger in Chinese and start from `assets/book-memory-bank/Core/Templates/continuity_ledger_zh.md`; its section and column headings (人物 / 承诺 / 秘密 / 事实, 姓名 / 死于 / 埋于 / 兑于 / 得知于 / 对象 / 属性 / 值 / 自) are recognised by `book.py`, and chapter references accept `第 3 章` or `第三章`. `book.py audit` has a Chinese rule set (81 rules, report in Chinese): book-prose limits by default, a smaller technical subset for technical books, and tighter web-fiction limits when the brief's Genre names a web genre such as 玄幻, 仙侠 or 言情. `book.py proofread` checks Chinese copy-editing basics. For Chinese books read `references/chinese_punctuation_guide.md`, `references/chinese_humanizing_prose.md`, `references/chinese_genres.md`, and `references/chinese_publishing.md` (submission, publishing workflow, AI-content labelling); the Chinese sections appended to the other references apply too. Write to the author in Chinese, with mainland punctuation (。，、；：“”《》——……) and 全角 forms. Audit hits are prompts to read, not proof of AI writing. A language without a rule set is reported as not checked, never as clean.
+
+**Technical and professional books.** A book uses the technical profile when `book-memory-bank/Core/projectbrief.md` has `**Profile**: technical`, or its `Genre` / `Category` clearly names a technical or professional book (for example technical monograph, engineering handbook, programming, 技术专著, 专业技术, 技术手册). Plain "non-fiction", "memoir", "textbook" or "popular science" does not trigger it. For a technical book read `references/technical_book_craft.md`; Chinese technical books also read `references/chinese_technical_book_craft.md`. Skip the narrative Story Forge questions, the master-author persona in `author_rules.md`, the exam workflow in `study_guide_craft.md`, and the no-code rule in `popscience_history_rules.md`. Use the `technical_*` templates under `Core/Templates/` (`technical_reference.md` replaces `world_and_characters.md`; `technical_continuity_ledger.md` / `technical_continuity_ledger_zh.md` uses the Facts table only). `book.py audit` uses the technical rule profile for both Chinese and English, masks inline code, URLs and paths, and leaves out narrative heuristics; `book.py proofread` also ignores inline code and links; `book.py status` and `context` treat `technical_reference.md` as a core, non-truncable file.
 
 **Protect the author's text.** Before overwriting an existing chapter, copy it to a new `Revisions/<YYYY-MM-DD_HHMMSS>/` folder. If that folder already exists, add `-2`, `-3`, and so on. Never overwrite a snapshot or store old versions in `Chapters/`. After saving, summarize what changed and name the snapshot so the author can restore it.
 
@@ -94,9 +99,9 @@ python3 book-memory-bank/Production/Scripts/book.py check
 | `continuity` | Compare the chapters with `Core/continuity_ledger.md` |
 | `proofread` | Check Chinese copy-editing basics (punctuation, brackets, common typos) |
 | `status` | Project health check: core files, outlines, missing or stale summaries, research flags |
-| `context 3` | Assemble the context for one chapter within a token budget (never cuts `world_and_characters.md`) |
+| `context 3` | Assemble the context for one chapter within a token budget (never cuts `world_and_characters.md`; technical books protect `technical_reference.md`) |
 | `lint` | Run Vale and Harper if installed |
-| `export docx`, `epub`, `pdf`, or `all` | Build the book. Add `--draft` to allow research flags. For `pdf`, add `--trim 6x9`, `--style nonfiction` or `--recto` |
+| `export docx`, `epub`, `pdf`, or `all` | Build the book. Add `--draft` to allow research flags. For `pdf`, add `--trim 6x9`, `--style nonfiction|technical` or `--recto` |
 
 These commands never edit a chapter. Audit hits are prompts to read, not proof of AI writing, so never describe them as a detector result. If Python is unavailable, apply `references/humanizing_prose.md` by judgment.
 
@@ -105,7 +110,7 @@ These commands never edit a chapter. Audit hits are prompts to read, not proof o
 ### 1. Initialization: Starting a New Book Project
 When the user asks to start a new book project or "initialize the memory bank", follow these steps:
 
-0. **Run The Story Forge.** Read `references/story_forge.md` in full and follow its instructions. Ask questions one at a time to gather book details. Every question is skippable. If the memory bank Core files already exist, skip this step entirely — just read the memory bank and assist.
+0. **Run The Story Forge — narrative books only.** For technical or professional books, skip the narrative questionnaire (characters, world, conflict, romance, plot) and instead settle: subject and scope (what is in and out), target readers and assumed background, systems/platforms/standards/target versions, book structure, and style/terminology conventions. Follow `references/technical_book_craft.md`. For other books, read `references/story_forge.md` in full and follow its instructions. Ask questions one at a time to gather book details. Every question is skippable. If the memory bank Core files already exist, skip this step entirely — just read the memory bank and assist.
 0a. **Offer companion skills once, after the genre is known.** Check the project's `skills-lock.json`, the global `~/.agents/.skill-lock.json`, and the skills available in this session.
    - For narrative non-fiction, popular science, biography, or history, offer `research-dojo` if it is missing:
      > *"The `research-dojo` skill can help verify dates and scientific paper details for this book. Would you like me to install it?"*
@@ -114,8 +119,8 @@ When the user asks to start a new book project or "initialize the memory bank", 
      > *"Would you like me to install `calligraph-sensei`? It can polish chapters, enhance sensory language, and vary sentence structure."*
      On yes, use your shell tool to run: `npx skills add https://github.com/kshanxs/skill-dojo --skill calligraph-sensei`
    - Never install without a clear yes. If the author declines, continue and do not ask again.
-1. Copy `assets/book-memory-bank/` to `book-memory-bank/` in the project root. Create `Chapters/`, `Outlines/Chapter_Outlines/`, `Research/`, `Revisions/`, `Summaries/`, and `Manuscript/` in the project root. Copy `Core/Templates/research_tracker_template.md` to `Research/research_tracker.md`; for a source-heavy book copy `Core/Templates/research_ledger_template.md` to `Research/research_ledger.md`.
-2. Read `references/author_rules.md` to adopt the persona of a master author, then apply the style precedence above.
+1. Copy `assets/book-memory-bank/` to `book-memory-bank/` in the project root. Create `Chapters/`, `Outlines/Chapter_Outlines/`, `Research/`, `Revisions/`, `Summaries/`, and `Manuscript/` in the project root. Copy `Core/Templates/research_tracker_template.md` to `Research/research_tracker.md`; for a source-heavy or technical book copy `Core/Templates/research_ledger_template.md` to `Research/research_ledger.md`. For a technical/professional book, use the technical templates: copy the appropriate `technical_style_guide_template.md` / `technical_style_guide_zh.md` to `Style/style_guide.md`, `technical_reference_template.md` / `technical_reference_zh.md` to `Core/technical_reference.md`, and `technical_continuity_ledger.md` / `technical_continuity_ledger_zh.md` to `Core/continuity_ledger.md`; write outlines and summaries from the matching technical templates.
+2. For technical/professional books, read `references/technical_book_craft.md` (plus `references/chinese_technical_book_craft.md` for Chinese) and do not adopt the narrative persona from `references/author_rules.md`. Otherwise read `references/author_rules.md` to adopt the persona of a master author. Then apply the style precedence above.
 3. Help the user establish the foundational elements (concept, style, characters) by discussing the book's plan.
 4. Use `references/character_worldbuilding_tables.md` for structured character profiles and worldbuilding tables when building out characters and settings. Offer to create `character_arcs.md`, `themes_and_motifs.md`, or a `world_gita.md` (or `tech_gita.md` / `lore_gita.md` for detailed tech/magic/lore) using the templates in `assets/book-memory-bank/Core/Templates/`.
 5. **Offer the Pacing Blueprint.** Ask if the user wants to pre-plan the book's structural arc now using `assets/book-memory-bank/Core/Templates/pacing_blueprint_template.md`. Save the completed file as `Core/pacing_blueprint.md`. Recommended for novels — skippable for short projects.
@@ -128,19 +133,19 @@ When the user asks to outline or write chapters:
    - Read `book-memory-bank/Core/activeContext.md` and check for companion skills as described in Workflow 1.
    - **Dojo Synergy:** If `research-dojo` is installed, enable **Factual Audit Mode**. Scan the project's `Research/` directory for any Dojo audit files (e.g., `dojo_dossier.md` or `paper_audit_[name].md`). Ingest these as primary factual sources and record the active integration status in `activeContext.md`.
    - Use the `Memory Status & File Index` in `activeContext.md` and the task loading table in `references/book_memory_protocol.md` to decide which other files to load. In a long manuscript run `book.py status` at the start of a session, and `book.py context <chapter>` to load a chapter's context within a token budget.
-2. Adopt the instructions in `references/author_rules.md` for generating high-quality narrative prose, realistic dialogue, and engaging scenes.
-3. Consult `references/chapter_craft.md` for chapter structure templates, opening/closing formulas, and engagement techniques appropriate to the book type.
+2. For technical/professional books, follow `references/technical_book_craft.md` (and `references/chinese_technical_book_craft.md` for Chinese) and use the technical outline template; do not adopt the narrative persona from `references/author_rules.md`. Otherwise adopt the instructions in `references/author_rules.md` for generating high-quality narrative prose, realistic dialogue, and engaging scenes.
+3. For technical/professional books, use `references/technical_book_craft.md` for chapter structure (purpose/scope, what/why, how/verify/caveats, summary/references) instead of the narrative formulas in `chapter_craft.md`. Otherwise consult `references/chapter_craft.md` for chapter structure templates, opening/closing formulas, and engagement techniques appropriate to the book type.
 4. **For children's books (ages 2–9):** Also consult `references/childrens_book_craft.md` for age-appropriate vocabulary, rhyming/meter, illustration notes, and educational integration.
-5. Write outlines in the `Outlines/Chapter_Outlines/` directory. For fiction, run the Story-Level Checks in `references/humanizing_prose.md` on the master outline before drafting.
+5. Write outlines in the `Outlines/Chapter_Outlines/` directory. For technical/professional books use `technical_chapter_outline_template.md` / `_zh.md`; for fiction, run the Story-Level Checks in `references/humanizing_prose.md` on the master outline before drafting.
 6. **After all chapter outlines are created**, auto-generate a `chapter-titles-guide.md` inside the `Outlines/` directory (see [Chapter Titles Guide](#chapter-titles-guide) below).
-7. Write chapters in the `Chapters/` directory using the file names in Project Conventions. Follow the Em Dash Rule in `references/humanizing_prose.md`. After drafting, run `book.py audit <chapter>`, fix real problems in your own draft, and update `Core/continuity_ledger.md`.
+7. Write chapters in the `Chapters/` directory using the file names in Project Conventions. For technical/professional books follow the technical style guide and `references/technical_book_craft.md`; otherwise follow the Em Dash Rule in `references/humanizing_prose.md`. After drafting, run `book.py audit <chapter>`, fix real problems in your own draft, and update `Core/continuity_ledger.md` (technical books keep the Facts table and `Core/technical_reference.md` current).
 8. **For multi-chapter workflows**, consult `references/parallel_workflows.md`. Recommend sequential drafting for prose chapters to preserve narrative continuity, and reserve parallel workflows (background agents) strictly for outlining, creating scene cards, and conducting edit/review passes.
 
 ### 3. Compilation
 If the user asks YOU (the AI) to compile or combine the book (rather than running the included scripts themselves):
 1. Determine the OS. On Mac/Linux run `book-memory-bank/Production/Scripts/combine_chapters.sh`. On Windows run `powershell -NoProfile -ExecutionPolicy Bypass -File book-memory-bank/Production/Scripts/combine_chapters.ps1`.
 2. For a finished file, run `book.py export docx`, `epub`, `pdf`, or `all`. A final build stops on open `[NEED RESEARCH]` flags. Use `--draft` only when the author wants a review copy, which is saved as `BOOK_DRAFT`.
-   - For print, read `references/print_layout.md` first: settle the trim size and style with the author (`--trim`, `--style fiction|nonfiction|early-reader`, `--recto`), then report every layout problem the export prints and fix it with that file's Section 5. `pdf` needs Pandoc and Typst; picture books and other spread-by-spread books need a different route (Section 1 of that file).
+   - For print, read `references/print_layout.md` first: settle the trim size and style with the author (`--trim`, `--style fiction|nonfiction|technical|early-reader`, `--recto`), then report every layout problem the export prints and fix it with that file's Section 5. `pdf` needs Pandoc and Typst; picture books and other spread-by-spread books need a different route (Section 1 of that file).
 3. Report every warning the script prints, including skipped files and missing chapter numbers. If it stops on duplicate chapter numbers, ask the author which file is current.
 4. If the scripts cannot run, combine the files with a shell command in reading order and save `Manuscript/COMBINED.md`. **Never retype or regenerate the manuscript through the model**, because that can silently change or truncate the author's text.
 
@@ -148,7 +153,7 @@ If the user asks YOU (the AI) to compile or combine the book (rather than runnin
 Maintaining the Book Memory Bank is essential for consistency. You must seamlessly and *automatically* update the memory bank whenever substantive writing is done. No scripts or manual user steps should be required.
 1. Consult `references/book_memory_protocol.md` for the strict rules on how and when to update the memory bank files.
 2. Keep `Core/continuity_ledger.md` current with characters, deaths, promises, secrets, and fixed facts.
-3. Consult `references/memory_update_prompts.md` for specific criteria on what changes should trigger file modifications (e.g., character traits, plot developments, world-building). After each chapter, write `Summaries/chapter-NNN.md` from `Core/Templates/chapter_summary_template.md`, and append creative or structural decisions to `Core/decisions.md` (append-only).
+3. Consult `references/memory_update_prompts.md` for specific criteria on what changes should trigger file modifications (e.g., character traits, plot developments, world-building). After each chapter, write `Summaries/chapter-NNN.md` from `Core/Templates/chapter_summary_template.md` (for technical books use `technical_chapter_summary_template.md` / `technical_chapter_summary_zh.md`), and append creative or structural decisions to `Core/decisions.md` (append-only). Technical books keep `Core/technical_reference.md` and the Facts table in `Core/continuity_ledger.md` current instead of character/promise/secret tables.
 4. If the user explicitly says "update memory bank", perform a comprehensive audit and update across all memory files based on the most recent chapter or outline. Always provide a clear summary of which files were updated and what changed.
 
 ### 5. Chapter Review & Revision
@@ -156,11 +161,11 @@ When the user asks to review, revise, or polish a chapter:
 1. Read the chapter draft, its outline, the files before and after it in reading order (for continuity), `activeContext.md`, the style guide, and `world_and_characters.md`.
 2. Consult `references/revision_checklist.md` for the quality gates and review focus areas, and run `book.py audit <chapter>`.
 3. **If reviewing Chapter 1**, also load `references/opening_chapter_checklist.md` and run its additional gates.
-4. Conduct a **Scene Tension Map** analysis to ensure proper structural pacing.
-5. Review in this order: Language → Emotion → Dialogue → Pacing → Continuity.
+4. Conduct a **Scene Tension Map** analysis to ensure proper structural pacing (skip this for technical/professional books; evaluate chapter logic, coverage and explanation flow instead).
+5. Review in this order: for technical/professional books, Facts and sources → Structure and logic → Terminology and consistency → Clarity and completeness → Prose style → Proofreading (follow `references/technical_book_craft.md`); otherwise Language → Emotion → Dialogue → Pacing → Continuity.
     - **Advanced Stylistic Polish & Proofreading:** If `calligraph-sensei` is installed, delegate the advanced style pass to it using **Creative/Fiction** mode (or General/Academic-Formal depending on book genre) for creative prose adjustments, or use its **Proofreading / Correction** mode for a conservative error-correction pass that leaves the story style and character dialogue voices completely untouched.
 6. Apply revision principles: preserve voice above all, revise gently, clarify emotion without explaining, respect ambiguity.
-7. **Never** introduce new scenes, events, or characters during review. **Never** resolve conflicts the author left open intentionally.
+7. **Never** introduce new scenes, events, or characters during review. **Never** resolve conflicts the author left open intentionally. For technical books, never introduce new facts, parameters, cases, or claimed experience that are not in the outline or verified research; adding accurate, sourced explanation or examples is allowed.
 8. Snapshot the current chapter to `Revisions/`, save the revised version, and announce what changed and where the snapshot is.
 
 *(Users can request Specialized Revision Passes: Dialogue, Sensory, Prose Polish, or Tension & Pacing — see `references/revision_checklist.md`).*

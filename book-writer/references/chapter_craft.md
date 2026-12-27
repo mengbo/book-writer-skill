@@ -2,6 +2,8 @@
 
 Read this reference when outlining or drafting chapters. It provides structural formulas, pacing techniques, and engagement strategies.
 
+> **Technical or professional books:** use `references/technical_book_craft.md` (and `references/chinese_technical_book_craft.md` for Chinese) instead of the hook/story/action-item and fiction formulas below.
+
 ---
 
 ## Book Size Options

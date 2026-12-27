@@ -2,6 +2,8 @@
 
 This document defines the guidelines for writing and reviewing chapters in the popular-science, technical history, and biographical non-fiction genres. Read this file when working on books in these genres.
 
+> **Technical or professional books:** the "no equations or code" rule and the narrative-biographical approach here do not apply. Use `references/technical_book_craft.md` instead; technical books may and often should include formulas, code, configuration, tables and procedures.
+
 ## 1. Voice & Tone
 - **Authoritative yet Accessible**: Write with the curiosity and storytelling energy of a master biographer (in the vein of Walter Isaacson, Jon Gertner, Steven Johnson, or Richard Rhodes). Avoid the dry, passive tone of academic journals or engineering specs.
 - **Human-Centric Narrative**: Science and technology do not advance in a vacuum. Focus on the people, their personal struggles, collaborative breakthroughs, disputes over intellectual priority, and the atmospheric context of their workspaces (e.g., Bletchley Park, Bell Labs, CERN).

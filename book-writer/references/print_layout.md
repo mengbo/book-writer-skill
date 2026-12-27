@@ -22,6 +22,7 @@ python3 book-memory-bank/Production/Scripts/book.py export pdf --trim 6x9 --rect
 | `--trim 6x9` | Page size in inches (default 5.5 x 8.5) |
 | `--style fiction` | Author and title running heads, no contents page (default) |
 | `--style nonfiction` | Book and chapter running heads, a contents page, chapters on right-hand pages |
+| `--style technical` | Like nonfiction plus styled code blocks, inline code and tables; chosen automatically for technical book profiles |
 | `--style early-reader` | Larger type, looser lines, ragged right, no running heads |
 | `--recto` | Every chapter starts on a right-hand page |
 | `--draft` | Allows open research flags and writes `BOOK_DRAFT.pdf` |

@@ -1158,6 +1158,32 @@ RULES = [
         'nomatch': ['他走过去，把门关上。'],
         'source': 'human-writing',
     },
+    {
+        'id': 'zh.tech.vague-benefit',
+        'category': 'jargon',
+        'title': '空泛效果断言',
+        'pattern': '(?:大大|显著|有效|全面|极大|充分|明显)(?:提高|提升|增强|改善|保障|降低|优化|简化|促进)(?:了)?[^，。！？\\n]{0,10}(?:效率|性能|安全性|可靠性|可用性|稳定性|管理水平|服务质量|运维效率|资源利用率|效果)',
+        'scope': 'all',
+        'limit': 2,
+        'severity': 'medium',
+        'fix': '写出具体指标、条件或对比结果，避免只给“显著提升”的结论。',
+        'match': ['该方案显著提升了运维效率。'],
+        'nomatch': ['该方案把平均故障恢复时间从 42 分钟降到 18 分钟。'],
+        'source': 'book-writer',
+    },
+    {
+        'id': 'zh.tech.vague-value',
+        'category': 'jargon',
+        'title': '空泛价值判断',
+        'pattern': '(?:具有|有着)(?:重要|重大|深远|积极)(?:的)?(?:意义|价值|作用)|发挥了?[^，。！？\\n]{0,8}(?:重要|积极|关键|重大)作用|为[^，。！？\\n]{1,16}(?:提供|奠定)了[^，。！？\\n]{0,8}(?:有力|坚实|重要)(?:支撑|基础|保障)',
+        'scope': 'all',
+        'limit': 2,
+        'severity': 'medium',
+        'fix': '说明具体解决了什么问题、依据什么标准或带来了什么可测量变化。',
+        'match': ['该平台建设具有重要的意义。', '为后续改造奠定了坚实基础。'],
+        'nomatch': ['改造后，核心交换机 CPU 峰值从 80% 降到 35%。'],
+        'source': 'book-writer',
+    },
 ]
 
 CATEGORY_NAMES.update({"punctuation": "标点", "jargon": "行业黑话", "rhythm": "节奏"})
@@ -1172,6 +1198,19 @@ def _compile(rule):
 
 COMPILED = [_compile(rule) for rule in RULES]
 BY_ID = {rule["id"]: rule for rule in COMPILED}
+
+# The technical profile keeps copy-editing, connector, jargon and non-fiction rules.
+# Fiction clichés, dialogue, telling, sublimation, ornament and rhythm heuristics are left out.
+TECHNICAL_RULE_IDS = {
+    'connector.essay', 'connector.common',
+    'residue.chat', 'residue.halfwidth',
+    'zh.nonfiction.jargon', 'zh.nonfiction.road-sign',
+    'zh.nonfiction.pivot', 'zh.nonfiction.nominalization',
+    'zh.structure.heavy-de', 'structure.as-time-passes',
+    'zh.punct.repeat', 'zh.punct.ellipsis', 'zh.punct.exclamation',
+    'zh.tech.vague-benefit', 'zh.tech.vague-value',
+}
+TECHNICAL_COMPILED = [rule for rule in COMPILED if rule["id"] in TECHNICAL_RULE_IDS]
 
 
 def _spans(rule, text):
@@ -1239,9 +1278,10 @@ def limit_for(rule, genre, baseline):
     return limit
 
 
-def rates(paragraphs):
+def rates(paragraphs, genre="default"):
     han = _han(paragraphs) or 1
-    return {rule["id"]: round(len(collect(rule, paragraphs)) * 10000 / han, 2) for rule in COMPILED}
+    rules = TECHNICAL_COMPILED if genre == "technical" else COMPILED
+    return {rule["id"]: round(len(collect(rule, paragraphs)) * 10000 / han, 2) for rule in rules}
 
 
 def _finding(rule_id, level, title, category, count, detail, fix, hits):
@@ -1299,7 +1339,8 @@ def audit(paragraphs, baseline=None, ignores=(), genre="default"):
     han = _han(paragraphs) or 1
     ignores = set(ignores)
     findings = []
-    for rule in COMPILED:
+    rules = TECHNICAL_COMPILED if genre == "technical" else COMPILED
+    for rule in rules:
         if rule["id"] in ignores:
             continue
         hits = collect(rule, paragraphs)
@@ -1316,9 +1357,10 @@ def audit(paragraphs, baseline=None, ignores=(), genre="default"):
             continue
         level = "FIX" if rule["severity"] == "high" else "REVIEW"
         findings.append(_finding(rule["id"], level, rule["title"], rule["category"], len(hits), detail, rule["fix"], hits))
-    for finding in rhythm_findings(paragraphs, baseline):
-        if finding["rule"] not in ignores:
-            findings.append(finding)
+    if genre != "technical":
+        for finding in rhythm_findings(paragraphs, baseline):
+            if finding["rule"] not in ignores:
+                findings.append(finding)
     return findings
 
 

@@ -4,6 +4,8 @@
 
 目标是把稿子改得像**这位作者**写的，不是骗过 AI 检测器，也不是帮作者隐瞒 AI 使用（见 `chinese_publishing.md` 的标识义务）。
 
+> **中文技术/专业书：** 小说向套话、对白和情绪清单不适用；请改读 `references/chinese_technical_book_craft.md`，并配合 `references/technical_book_craft.md`，使用 `book.py audit` 的技术档。
+
 ---
 
 ## 核心原则（与英文版相同）

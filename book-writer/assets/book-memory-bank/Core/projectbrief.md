@@ -11,15 +11,17 @@ This document serves as the foundation for your book project. It defines the cor
 
 **Author**: [Author Name]
 
+**Profile**: [Leave blank for fiction/narrative; write `technical` for a technical or professional book with code, systems, standards, or reference material]
+
 **Genre**: [Primary Genre] with elements of [Secondary Genre]
 
-**Category**: [Adult/YA/Middle Grade/etc.]
+**Category**: [Adult/YA/Middle Grade/etc. For a technical/professional book: e.g. technical monograph, engineering handbook, professional reference]
 
 **Language**: [Language code for the ebook, such as en, en-GB, hi, or fr]
 
 **High-Level Concept**: [1-2 sentence description of the core concept]
 
-**Premise**: [Single paragraph explanation of the story premise]
+**Premise**: [Single paragraph explanation of the story premise; for technical books, the problem the book solves and the scope it covers]
 
 ## Project Parameters
 
@@ -36,16 +38,16 @@ This document serves as the foundation for your book project. It defines the cor
 
 ## Core Elements
 
-**Central Conflict**: [Main conflict driving the story]
+**Central Conflict**: [Main conflict driving the story; for technical books, the core technical or operational problem]
 
 **Key Themes**:
 1. [Theme 1]
 2. [Theme 2]
 3. [Theme 3]
 
-**Protagonist Goal**: [What the protagonist wants to achieve]
+**Protagonist Goal**: [What the protagonist wants to achieve; for technical books, what the reader should be able to do after the book]
 
-**Stakes**: [What happens if the protagonist fails]
+**Stakes**: [What happens if the protagonist fails; for technical books, the consequence of getting the problem wrong]
 
 ## Project Goals
 

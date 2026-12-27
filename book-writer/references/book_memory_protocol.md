@@ -1,5 +1,7 @@
 As an AI assistant, memory resets completely between sessions — but direct file system access is available. After each reset, rely ENTIRELY on the Book Memory Bank to understand the project and continue work effectively. To avoid high tool latency and context noise, follow the **Smart-Reading Protocol** rather than pre-loading all files at once.
 
+> **Technical or professional books:** use `Core/technical_reference.md` (from `Core/Templates/technical_reference_template.md` or `technical_reference_zh.md`) instead of `world_and_characters.md`; it is also non-truncable in `book.py context`. Use the Facts-only continuity ledger (`technical_continuity_ledger.md` / `technical_continuity_ledger_zh.md`), the technical summary template, and the claim/source ledger in `Research/research_ledger.md`. See `references/technical_book_craft.md`.
+
 ## Smart-Reading Protocol (CRITICAL)
 
 To avoid high tool-execution latency and prompt noise, do not bulk-load all memory bank files on every turn. Follow this on-demand loading strategy:

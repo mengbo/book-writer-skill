@@ -34,7 +34,9 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # local imports must not leave a __pycache__ in the author's project
 import context_pack
+import genre
 import ledger
+import rules_en
 import rules_zh
 import textstats
 import zh_lint
@@ -173,14 +175,21 @@ GUFOER_WORDS = ("仙侠", "武侠", "古风", "古言", "宫斗", "历史")
 REXUE_WORDS = ("热血", "爽文", "玄幻", "高武", "系统")
 
 
+def project_profile():
+    """'technical' for technical/professional books, otherwise 'default'."""
+    return genre.read_brief_profile(BANK / "Core" / "projectbrief.md")
+
+
 def genre_profile():
-    """Rule profile from the brief's Genre field: default, webnovel, gufeng or rexue."""
-    genre = (brief_field("Genre") or "").lower()
-    if not genre or not any(word in genre for word in WEBNOVEL_WORDS):
+    """Rule profile: technical, webnovel, gufeng, rexue or default."""
+    if project_profile() == genre.PROFILE_TECHNICAL:
+        return "technical"
+    genre_name = (brief_field("Genre") or "").lower()
+    if not genre_name or not any(word in genre_name for word in WEBNOVEL_WORDS):
         return "default"
-    if any(word in genre for word in GUFOER_WORDS):
+    if any(word in genre_name for word in GUFOER_WORDS):
         return "gufeng"
-    if any(word in genre for word in REXUE_WORDS):
+    if any(word in genre_name for word in REXUE_WORDS):
         return "rexue"
     return "webnovel"
 
@@ -273,7 +282,8 @@ def split_dialogue(text):
     return textstats.split_dialogue(text)
 
 
-def parse_prose(text):
+def parse_prose(text, mask_inline=False):
+    """Parse prose paragraphs. With mask_inline=True, inline code, URLs and paths are blanked."""
     text = re.sub(r"<!--.*?-->", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
     lines = text.splitlines()
     index = 0
@@ -291,6 +301,8 @@ def parse_prose(text):
             body = "\n".join(buffer)
             body = re.sub(r"\*", " ", body)
             body = re.sub(r"(?<!\w)_|_(?!\w)", " ", body)
+            if mask_inline:
+                body = textstats.mask_inline(body)
             paragraphs.append(Paragraph(start, body))
             buffer = []
         if ends_scene and paragraphs:
@@ -338,106 +350,15 @@ def snippet(text, begin, end, width=42):
 
 # ---------------------------------------------------------------- Audit rules
 
-
-class Rule:
-    def __init__(self, id, title, pattern, scope, limit, fix):
-        self.id, self.title, self.scope, self.limit, self.fix = id, title, scope, limit, fix
-        self.regex = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
-
-
-BODY_CUES = (
-    r"jaw (?:clenched|tightened|set)|fists? clenched|chest tightened|stomach (?:dropped|twisted|churned)"
-    r"|heart (?:pounded|hammered|raced)|breath (?:hitched|caught)|throat tightened"
-    r"|a chill (?:ran|crept)|hands trembled|eyes widened|expression darkened|furrowed brow"
-    r"|squared (?:his|her|their) shoulders|smile (?:didn['’]t|did not) reach|something cold (?:settled|crawled|spread)"
-    r"|a wave of \w+ washed|a pang of|a flicker of|the ghost of a smile|breath (?:he|she|they|I) (?:didn['’]t|hadn['’]t)"
-)
-
-# Counted per 1,000 words, then compared with the author's own rate when known.
-RATE_RULES = [
-    Rule("em_dash", "Em dashes in narration", r"—|(?<=\w)--(?=\w)|\s--\s|(?<=\w) – (?=\w)", "narration", 0,
-         "Use a period, comma, or colon, or rewrite the sentence."),
-    Rule("dialogue_dash", "Em dashes inside dialogue", r"—(?=\s*[^\W\d_]{2,})", "dialogue", 0,
-         "Keep dashes for a speaker being cut off. Rewrite other uses."),
-    Rule("not_x_but_y", "'Not X but Y' constructions",
-         r"\bnot\b[^.!?\n]{1,45},\s*but\b|\bnot (?:just|only|merely|simply)\b"
-         r"|\b(?:wasn['’]t|isn['’]t|weren['’]t)\b[^.!?\n]{1,40}[.;]\s+(?:it|he|she|they) (?:was|were|is)\b",
-         "narration", 1.5, "State the true thing directly unless the reader really believed X."),
-    Rule("tricolon", "Lists of three", r"\b[^\W\d_]+, [^\W\d_]+,? and [^\W\d_]+\b", "narration", 3,
-         "Try two items, four items, or the single strongest one."),
-    Rule("participle_tail", "Significance tails (', reflecting...')",
-         r",\s(?:reflecting|highlighting|underscoring|mirroring|emphasizing|emphasising|echoing|signaling|signalling|symbolizing|symbolising)\b",
-         "narration", 1, "End the sentence earlier and let the image work."),
-    Rule("un_adjective", "'Unspoken, unreadable' adjectives",
-         r"\bun(?:spoken|nameable|readable|deniable|bidden|mistakable|flinching|settling)\b", "narration", 1,
-         "Name what the POV character actually saw."),
-    Rule("kind_of", "'The kind of X that' framing", r"\bthe (?:kind|sort|type) of \w+ (?:that|who|which)\b", "narration", 1,
-         "Name the specific thing."),
-    Rule("body_cliche", "Stock body reactions", BODY_CUES, "narration", 2,
-         "Use an action specific to this character, or just name the emotion plainly."),
-    Rule("silence_cliche", "'Hung in the air' phrases",
-         r"\b(?:hung|sat|lingered) (?:in the air|between them)\b|\bsilence (?:stretched|hung|settled)\b|\bthe air was thick\b|\blanded like\b",
-         "narration", 0.5, "Go straight to the next thing anyone did or said."),
-    Rule("beat_cliche", "'A beat' and 'something shifted' phrases",
-         r"\ba beat passed\b|\bfor a beat\b|\bsomething (?:shifted|flickered)\b|\blet out a (?:breath|sigh)\b|\bfor what felt like\b|\bthe moment stretched\b",
-         "narration", 0.5, "Show the specific change, or cut the pause."),
-    Rule("gerund_realization", "'Watching him, she realized' openers",
-         r"(?:^|[.!?]\s+)(?:Watching|Turning|Standing|Looking|Sitting|Staring|Listening|Holding|Walking)\b[^,.\n]{0,40},\s(?:he|she|they|I)\s(?:realized|realised|wondered|thought|understood|knew|felt)\b",
-         "narration", 0.5, "Make the action its own sentence, or cut the thought."),
-    Rule("ai_vocabulary", "Overused AI words",
-         r"\b(?:delve[sd]?|delving|tapestry|testament|underscore[sd]?|pivotal|intricate|intricacies|meticulous(?:ly)?"
-         r"|showcas(?:e|es|ed|ing)|fostering|leverag(?:e|es|ed|ing)|interplay|bolstered|garner(?:ed|s)?|navigat(?:e|ing) the complexities)\b",
-         "narration", 0.5, "Use the plain word a person would say."),
-    Rule("fancy_tag", "Fancy dialogue tags",
-         r"[\"”]\s*,?\s*(?:he|she|they|I|[A-Z]\w+)\s(?:murmured|breathed|exhaled|rasped|mused|pondered|intoned|purred)\b",
-         "all", 1.5, "Use 'said', an action beat, or no tag."),
-    Rule("adverb_tag", "Adverbs on dialogue tags",
-         r"[\"”]\s*,?\s*(?:he|she|they|I|[A-Z]\w+)\s(?:said|asked|replied|whispered|muttered)\s\w+ly\b", "all", 0.5,
-         "Let the line or an action carry the tone."),
-    Rule("therapy_speak", "Therapy-speak in dialogue",
-         r"\bwhat I['’]m hearing\b|\bthat['’]s valid\b|\bhold space\b|\bI need you to hear\b|\bprocess(?:ing)? (?:this|that)\b|\bI appreciate you\b",
-         "dialogue", 0.5, "Let people deflect, misread, or change the subject."),
-    Rule("filter_words", "Filter words",
-         r"\b(?:noticed|realized|realised|wondered|seemed|sensed|observed)\b", "narration", 8,
-         "Show the thing directly instead of the character perceiving it."),
-    Rule("intensifiers", "Empty intensifiers",
-         r"\b(?:very|really|quite|actually|basically|literally|simply|totally|extremely|incredibly|truly|suddenly|somehow)\b",
-         "narration", 8, "Cut the word or choose a stronger one."),
-]
-
-# Worth reading every time they appear.
-ALWAYS_RULES = [
-    Rule("chatbot", "Chatbot text left in the book",
-         r"\bgreat question\b|\bI hope this helps\b|\blet me know if\b|\bhere(?:'|’| i)s? the (?:revised|updated|next|rewritten)\b|\bas an AI\b|\bin this (?:scene|chapter),",
-         "narration", 0, "Delete it."),
-    Rule("scaffolding", "Planning notes left in the book",
-         r"\[(?:beat|turn|end here|todo|insert[^\]]*)\]|\bTODO\b|\binciting incident\b|\bcharacter arc\b|\brising tension\b",
-         "narration", 0, "Delete it, or turn it into story."),
-    Rule("explained_subtext", "Narrator explains the subtext",
-         r"\bwhat (?:she|he|they) meant was\b|\b(?:she|he) was really saying\b|\bthey were really saying\b|\bit was (?:her|his|their) way of\b|\ba gesture that meant\b|\bas close as (?:she|he|they) (?:came|would come) to\b",
-         "narration", 0, "Cut the explanation and trust the action."),
-    Rule("theme_statement", "Theme stated outright",
-         r"\b(?:she|he|they|I) (?:understood|realized|realised|knew),? (?:finally,? |at last,? |now,? |then,? )?that\b[^.!?\n]{0,80}\b(?:grief|love|forgiveness|memory|truth|home|loss|hope)\b"
-         r"|\b(?:grief|love|forgiveness|memory|truth|loss|hope) (?:was|is) (?:not|never|a kind of|something)\b",
-         "narration", 0, "Replace the idea with a concrete moment."),
-    Rule("label_on_cue", "Emotion named right after a body cue",
-         r"\b(?:jaw|chest|stomach|throat|breath|heart)\b[^.\n]{0,60}\.\s+[^.\n]{0,40}\b(?:anger|angry|fear|afraid|grief|relief|shame|panic|dread|rage)\b",
-         "narration", 0, "Keep one half: the action or the plain emotion."),
-    Rule("as_you_know", "'As you know' exposition",
-         r"\bas you (?:know|remember|recall|well know)\b|\bneed I remind you\b|\byou['’]ll recall\b", "dialogue", 0,
-         "Give one character a real reason not to know, or move it to narration."),
-]
-
-WISDOM_CLOSER = re.compile(
-    r"\b(?:for now|would have to be enough|would have to do|maybe that was (?:enough|the point)|and that was enough|it was a start|understood now|knew then)\b[^.!?]{0,12}[.!?\"”]*\s*$",
-    re.IGNORECASE,
-)
-DEFAULT_NAMES = re.compile(r"\b(Elara|Elias|Kael|Kaelen|Seraphina|Lyra|Aris|Thorne|Voss|Blackwood|Eldora)\b")
-STOPWORDS = set(
-    "a an and are as at be but by for from had has have he her his i if in into is it its me my no not of on or our "
-    "she so than that the their them then there they this to up was we were what when which who will with would you".split()
-)
-RATE_RULE_IDS = {rule.id for rule in RATE_RULES}
+# English rules live in rules_en.py; the default narrative set is kept as-is and
+# the technical profile uses a smaller, density-based set.
+Rule = rules_en.Rule
+RATE_RULES = rules_en.RATE_RULES
+ALWAYS_RULES = rules_en.ALWAYS_RULES
+WISDOM_CLOSER = rules_en.WISDOM_CLOSER
+DEFAULT_NAMES = rules_en.DEFAULT_NAMES
+STOPWORDS = rules_en.STOPWORDS
+RATE_RULE_IDS = rules_en.RATE_RULE_IDS
 
 
 def audit_ignores():
@@ -484,9 +405,10 @@ def collect(rule, paragraphs):
 
 def measure_rates(paragraphs, language="en"):
     if language == "zh":
-        return rules_zh.rates(paragraphs)
+        return rules_zh.rates(paragraphs, genre_profile())
     words = sum(word_count(item.text) for item in paragraphs) or 1
-    return {rule.id: round(len(collect(rule, paragraphs)) * 1000 / words, 2) for rule in RATE_RULES}
+    rules = rules_en.rate_rules(project_profile())
+    return {rule.id: round(len(collect(rule, paragraphs)) * 1000 / words, 2) for rule in rules}
 
 
 def sentence_variation(paragraphs):
@@ -497,18 +419,20 @@ def sentence_variation(paragraphs):
 
 
 def audit_chapter(key, path, baseline, ignores):
-    paragraphs = parse_prose(read_text(path))
+    profile = project_profile()
+    technical = profile == genre.PROFILE_TECHNICAL
+    paragraphs = parse_prose(read_text(path), mask_inline=technical)
     words = sum(word_count(item.text) for item in paragraphs)
     language = textstats.language("\n".join(item.text for item in paragraphs))
     findings = []
     if language == "zh":
         findings = rules_zh.audit(paragraphs, baseline, ignores, genre_profile())
         return {"chapter": label(key), "display": zh_label(key), "words": words, "language": language,
-                "findings": findings, "paragraphs": paragraphs}
+                "profile": profile, "findings": findings, "paragraphs": paragraphs}
     if language not in RULE_LANGUAGES:
         # English rules on other scripts give false hits and false clean bills.
-        return {"chapter": label(key), "words": words, "language": language, "findings": findings,
-                "paragraphs": paragraphs}
+        return {"chapter": label(key), "words": words, "language": language, "profile": profile,
+                "findings": findings, "paragraphs": paragraphs}
     per_thousand = 1000 / (words or 1)
 
     def add(rule_id, level, title, count, detail, fix, hits):
@@ -516,12 +440,12 @@ def audit_chapter(key, path, baseline, ignores):
             findings.append({"rule": rule_id, "level": level, "title": title, "count": count,
                              "detail": detail, "fix": fix, "hits": hits})
 
-    for rule in ALWAYS_RULES:
+    for rule in rules_en.always_rules(profile):
         hits = collect(rule, paragraphs)
         if hits:
             add(rule.id, "FIX", rule.title, len(hits), f"{len(hits)} found", rule.fix, hits)
 
-    for rule in RATE_RULES:
+    for rule in rules_en.rate_rules(profile):
         hits = collect(rule, paragraphs)
         if not hits:
             continue
@@ -533,42 +457,43 @@ def audit_chapter(key, path, baseline, ignores):
         source = "your usual rate" if baseline and rule.id in baseline["rates"] else "limit"
         add(rule.id, level, rule.title, len(hits), f"{rate:.1f} per 1,000 words ({source}: {limit:g})", rule.fix, hits)
 
-    closers = []
-    for paragraph in paragraphs:
-        if paragraph.ends_scene and WISDOM_CLOSER.search(paragraph.narration.rstrip()):
-            last = len(paragraph.text.rstrip())
-            closers.append({"line": paragraph.line_at(max(last - 1, 0)), "quote": snippet(paragraph.text, max(last - 40, 0), last)})
-    if closers:
-        add("wisdom_closer", "FIX", "Scene ends on a wisdom line", len(closers), f"{len(closers)} found",
-            "End on the last concrete action or image.", closers)
+    if not technical:
+        closers = []
+        for paragraph in paragraphs:
+            if paragraph.ends_scene and WISDOM_CLOSER.search(paragraph.narration.rstrip()):
+                last = len(paragraph.text.rstrip())
+                closers.append({"line": paragraph.line_at(max(last - 1, 0)), "quote": snippet(paragraph.text, max(last - 40, 0), last)})
+        if closers:
+            add("wisdom_closer", "FIX", "Scene ends on a wisdom line", len(closers), f"{len(closers)} found",
+                "End on the last concrete action or image.", closers)
 
-    variation = sentence_variation(paragraphs)
-    floor = 0.35
-    if baseline and baseline.get("sentence_variation"):
-        floor = round(min(baseline["sentence_variation"] * 0.75, 0.45), 2)
-    if variation is not None and variation < floor:
-        add("rhythm", "REVIEW", "Sentence lengths are too even", 1, f"variation {variation} (aim for {floor}+)",
-            "Let one sentence run long and cut another short. Do not make every sentence a fragment.", [])
+        variation = sentence_variation(paragraphs)
+        floor = 0.35
+        if baseline and baseline.get("sentence_variation"):
+            floor = round(min(baseline["sentence_variation"] * 0.75, 0.45), 2)
+        if variation is not None and variation < floor:
+            add("rhythm", "REVIEW", "Sentence lengths are too even", 1, f"variation {variation} (aim for {floor}+)",
+                "Let one sentence run long and cut another short. Do not make every sentence a fragment.", [])
 
-    runs = []
-    openers = []
-    for paragraph in paragraphs:
-        for item in sentences(paragraph.text):
-            tokens = [word.lower() for word in WORD.findall(item)]
-            openers.append((" ".join(tokens[:2]), paragraph.line))
-    index = 0
-    while index + 2 < len(openers):
-        if openers[index][0] and openers[index][0] == openers[index + 1][0] == openers[index + 2][0]:
-            runs.append({"line": openers[index][1], "quote": f"Three sentences open with '{openers[index][0]}'"})
-            index += 3
-        else:
-            index += 1
-    if len(runs) > 1:
-        add("anaphora", "REVIEW", "Repeated sentence openings", len(runs), f"{len(runs)} runs",
-            "Keep one deliberate run per chapter and vary the rest.", runs)
+        runs = []
+        openers = []
+        for paragraph in paragraphs:
+            for item in sentences(paragraph.text):
+                tokens = [word.lower() for word in WORD.findall(item)]
+                openers.append((" ".join(tokens[:2]), paragraph.line))
+        index = 0
+        while index + 2 < len(openers):
+            if openers[index][0] and openers[index][0] == openers[index + 1][0] == openers[index + 2][0]:
+                runs.append({"line": openers[index][1], "quote": f"Three sentences open with '{openers[index][0]}'"})
+                index += 3
+            else:
+                index += 1
+        if len(runs) > 1:
+            add("anaphora", "REVIEW", "Repeated sentence openings", len(runs), f"{len(runs)} runs",
+                "Keep one deliberate run per chapter and vary the rest.", runs)
 
     return {"chapter": label(key), "display": label(key), "words": words, "language": language,
-            "findings": findings, "paragraphs": paragraphs}
+            "profile": profile, "findings": findings, "paragraphs": paragraphs}
 
 
 def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
@@ -615,8 +540,11 @@ def repeated_phrases_zh(chapters, ignores, size=6, min_chapters=3):
     return [(gram, len(repeated[gram])) for gram in kept[:5]]
 
 
-def book_findings(results, ignores):
+def book_findings(results, ignores, profile=None):
     notes = []
+    profile = profile or project_profile()
+    if profile == genre.PROFILE_TECHNICAL:
+        return notes
     checked = [item for item in results if item["language"] in RULE_LANGUAGES]
     english = [item for item in checked if item["language"] == "en"]
     chinese = [item for item in checked if item["language"] == "zh"]
@@ -672,7 +600,7 @@ def run_audit(requests):
     baseline = load_baseline()
     ignores = audit_ignores()
     results = [audit_chapter(key, path, baseline, ignores) for key, path in chapters.items()]
-    return results, book_findings(results, ignores), baseline
+    return results, book_findings(results, ignores, project_profile()), baseline
 
 
 def unit_label(results):
@@ -1040,7 +968,11 @@ def summary_path(chapter_path):
 def command_status(args):
     chinese = book_language() == "zh"
     warnings = []
-    for relative in STATUS_CORE_FILES:
+    core_files = STATUS_CORE_FILES
+    if project_profile() == genre.PROFILE_TECHNICAL:
+        core_files = tuple(item for item in STATUS_CORE_FILES if not item.endswith("world_and_characters.md")) + (
+            "book-memory-bank/Core/technical_reference.md",)
+    for relative in core_files:
         if not (PROJECT / relative).is_file():
             warnings.append("缺少核心文件：" + relative if chinese else "missing core file: " + relative)
     chapters = book_chapters() if CHAPTERS.is_dir() else {}
@@ -1376,6 +1308,7 @@ PDF_STYLES = {
     # Running heads, contents page, chapter start and body text for each kind of book.
     "fiction": 'heads: "author-title", contents: false',
     "nonfiction": 'heads: "title-chapter", contents: true',
+    "technical": 'heads: "title-chapter", contents: true, technical: true',
     "early-reader": 'heads: none, contents: false, size: 15pt, leading: .8em, justify: false',
 }
 
@@ -1414,7 +1347,7 @@ def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True, l
         title = brief_field("Title") or PROJECT.name
         settings = (f"title: {typst_string(title)}, author: {typst_string(brief_field('Author') or '')}, "
                     f"{font_setting}trim: ({width}, {height}), "
-                    f"chapter-start: {typst_string('recto' if recto or style == 'nonfiction' else 'any')}, {PDF_STYLES[style]}")
+                    f"chapter-start: {typst_string('recto' if recto or style in {'nonfiction', 'technical'} else 'any')}, {PDF_STYLES[style]}")
         main = work / "main.typ"
         main.write_text(f"{load}#show: book.with({settings})\n#include \"body.typ\"\n", encoding="utf-8")
         output = work / "book.pdf"
@@ -1456,8 +1389,9 @@ def command_export(args):
         build_docx(args.draft, language)
     if args.format in {"epub", "all"}:
         build_epub(args.draft, language)
+    style = args.style or ("technical" if project_profile() == genre.PROFILE_TECHNICAL else "fiction")
     if args.format == "pdf" or (args.format == "all" and shutil.which("typst")):
-        build_pdf(args.draft, args.trim, args.recto, args.style, language=language)
+        build_pdf(args.draft, args.trim, args.recto, style, language=language)
     elif args.format == "all":
         print("PDF skipped: install Typst for a print-ready PDF (https://typst.app/open-source/).")
     return 0
@@ -1511,8 +1445,9 @@ def main(argv=None):
     export.add_argument("--lang", choices=["en", "zh"], default=None,
                         help="book language for export (default: brief Language, then the chapters)")
     export.add_argument("--recto", action="store_true", help="start every chapter on a right-hand page")
-    export.add_argument("--style", choices=sorted(PDF_STYLES), default="fiction",
-                        help="PDF conventions: fiction (default), nonfiction or early-reader")
+    export.add_argument("--style", choices=sorted(PDF_STYLES), default=None,
+                        help="PDF conventions: fiction (default), nonfiction, technical or early-reader "
+                             "(technical is chosen automatically for technical books)")
     export.set_defaults(run=command_export)
 
     args = parser.parse_args(argv)

@@ -18,16 +18,28 @@ estimate, non-truncable files, output restricted to the project, Python 3.8.
 import re
 from pathlib import Path
 
+import genre
 import textstats
 
 # Files that are never cut. Split them per references/book_memory_protocol.md instead.
-NON_TRUNCABLE = {"book-memory-bank/core/world_and_characters.md"}
+NON_TRUNCABLE = {"book-memory-bank/core/world_and_characters.md",
+                 "book-memory-bank/core/technical_reference.md"}
 DEFAULT_BUDGET = 48000
 MIN_BUDGET = 4000
 
+TECHNICAL_REFERENCE = "book-memory-bank/Core/technical_reference.md"
 CORE_FILES = ("book-memory-bank/Core/projectbrief.md", "book-memory-bank/Core/story_structure.md",
               "book-memory-bank/Core/world_and_characters.md", "book-memory-bank/Core/continuity_ledger.md",
               "book-memory-bank/Core/activeContext.md", "book-memory-bank/Style/style_guide.md")
+
+
+def core_files(project):
+    """Core files for this project: technical books use technical_reference instead of world_and_characters."""
+    profile = genre.read_brief_profile(project / "book-memory-bank" / "Core" / "projectbrief.md")
+    if profile == genre.PROFILE_TECHNICAL:
+        return tuple(item for item in CORE_FILES if not item.endswith("world_and_characters.md")) + (
+            TECHNICAL_REFERENCE,)
+    return CORE_FILES
 
 
 def estimate_tokens(text):
@@ -169,7 +181,7 @@ def build_pack(project, chapter_request, budget=DEFAULT_BUDGET, previous=2, incl
         add(f"目标章节大纲：{outline.relative_to(project)}", outline, True)
     else:
         warnings.append(f"缺少目标章节大纲：{outline.relative_to(project)}")
-    for relative in CORE_FILES:
+    for relative in core_files(project):
         path = project / relative
         if path.is_file():
             add(relative, path, True)

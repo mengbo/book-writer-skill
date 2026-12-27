@@ -68,7 +68,8 @@ def prose_lines(text):
         elif marker:
             fence = marker.group(1)
             out[number] = ""
-    return out
+    # Inline code, URLs and paths are data, not Chinese prose.
+    return [textstats.mask_inline(line) if line else line for line in out]
 
 
 def _snippet(line, begin, end, width=18):

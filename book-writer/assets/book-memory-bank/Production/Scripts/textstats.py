@@ -31,6 +31,21 @@ CJK_PUNCT = re.compile(
 # A word in the Latin sense: book.py's pattern with Han characters removed.
 WORD = re.compile("[^\\W\\d_" + _HAN + "]+(?:['’-][^\\W\\d_" + _HAN + "]+)*")
 
+# Technical text carries inline code, links and paths. They are markup or data,
+# not prose, so audit and proofread blank them instead of flagging their punctuation.
+_INLINE_CODE = re.compile(r"`+[^`\n]*`+")
+_URL = re.compile(r"(?:https?://|ftp://|www\.)[^\s<>()\[\]\"'，。；、）】]+")
+_PATH = re.compile(r"(?<!\w)(?:[A-Za-z]:\\[^\s]+|/(?:[A-Za-z0-9._-]+/)+[^\s，。；：！？、）】]+)")
+
+
+def mask_inline(text):
+    """Blank inline code, URLs and filesystem paths while keeping line numbers and length."""
+    def blank(match):
+        return re.sub(r"[^\n]", " ", match.group(0))
+    text = _INLINE_CODE.sub(blank, text)
+    text = _URL.sub(blank, text)
+    return _PATH.sub(blank, text)
+
 ABBREVIATIONS = re.compile(r"\b(Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc)\.")
 _PLACEHOLDER = "\x00"
 _SENTENCE = re.compile("[^.!?…。！？；]+(?:[.!?…。！？；]+[\"”’')」』）】》]*|$)")

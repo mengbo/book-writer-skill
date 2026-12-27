@@ -2,6 +2,8 @@
 
 Read this file when the book teaches a syllabus: exam-preparation notes, a revision guide, a course companion or a textbook. These books are judged by one question: can the reader learn it, remember it and write it in an exam? Narrative craft rules (scene tension, dialogue, cold reads) do not apply. The prose and humanizing rules still do.
 
+> **Technical or professional books are not study guides:** if the brief sets `Profile: technical` or names a technical book, use `references/technical_book_craft.md` instead of this exam-oriented workflow.
+
 ## 1. Settle Scope Before Outlining
 
 Ask these before writing an outline. Each answer changes the size of the book.

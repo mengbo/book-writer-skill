@@ -2,6 +2,13 @@
 
 All notable changes to the `book-writer` skill will be documented in this file.
 
+## Unreleased
+
+### Added
+- **Technical and professional books:** `Profile: technical` (or clear Genre/Category keywords) in `projectbrief.md` activates a technical profile for English and Chinese manuscripts. New `references/technical_book_craft.md` and `references/chinese_technical_book_craft.md`, plus technical templates for style guide, chapter outline, chapter summary, reference file (`Core/technical_reference.md`) and facts-only continuity ledger (`technical_*` / `*_zh.md`).
+- **Technical audit profile:** English rules moved to `rules_en.py`; English and Chinese audit profiles skip fiction-only rules and narrative book heuristics, judge em dashes and signposting by density, add technical jargon/filler/vague-claim rules, and mask inline code, URLs and paths. `proofread` also ignores inline code and links. `genre.py` holds shared profile detection.
+- **Technical memory and export:** `Core/technical_reference.md` replaces `world_and_characters.md` for technical books and is non-truncable in `context`; `status` checks the technical core files; `export pdf` adds `--style technical` (automatic for technical books) with code block and table treatment in `trade.typ` / `trade-zh.typ`.
+
 ## v3.2.0 — 2026-12-18
 
 ### Added

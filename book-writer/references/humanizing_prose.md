@@ -108,6 +108,6 @@ If three or more answers are no, discuss the outline with the author before draf
 
 ## Non-Fiction and Children's Books
 
-- **Non-fiction:** prioritize verified facts, named sources, and specific examples. Never invent a statistic, quote, or anecdote to sound human.
+- **Non-fiction and technical books:** prioritize verified facts, named sources, and specific examples. Never invent a statistic, quote, or anecdote to sound human. For technical/professional books, `book.py audit` uses a smaller technical rule set (narrative rules left out, code/URLs masked); see `references/technical_book_craft.md`.
 - **Children's books:** repetition, refrains, and simple rhythm are features of the form. Follow `references/childrens_book_craft.md` instead of the rhythm checks.
 - **Other languages:** the audit is calibrated for English. Apply the principles by judgment.

@@ -525,6 +525,16 @@ Styles: `fiction` (default), `nonfiction` and `early-reader`. The PDF needs [Typ
 
 ---
 
+## Technical and Professional Books
+
+For a technical or professional book (engineering, systems, programming, standards, reference, handbooks), set `**Profile**: technical` in `book-memory-bank/Core/projectbrief.md`, or let `Genre` / `Category` name the technical genre (technical monograph, engineering handbook, programming, reference, manual). This works for both English and Chinese manuscripts.
+
+- Initialization skips the narrative Story Forge questions; read `references/technical_book_craft.md` to settle scope, readers, systems/standards/versions, structure, and terminology.
+- Chinese technical manuscripts also read `references/chinese_technical_book_craft.md`.
+- Use the `technical_*` templates in `Core/Templates/` (`technical_style_guide_template.md`, `technical_reference_template.md`, `technical_chapter_outline_template.md`, `technical_chapter_summary_template.md`, `technical_continuity_ledger.md`; Chinese counterparts end in `_zh.md`). `Core/technical_reference.md` replaces `world_and_characters.md` and is never truncated by `book.py context`.
+- The technical audit profile drops narrative-only rules and masks code, URLs, and paths; `book.py proofread` also ignores code and links. Narrative personas, the exam workflow, and the no-code popular-science rule do not apply.
+- `book.py export pdf` uses `--style technical` by default for technical books (code blocks, inline code and tables get technical styling); pair it with `--trim a4` or `--trim 16k` as needed.
+
 ## Study Guides & Exam Notes
 
 **You:** *"Make exam notes from this syllabus, enough for overnight preparation, not a complete book."*
