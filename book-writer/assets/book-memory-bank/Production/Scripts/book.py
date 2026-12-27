@@ -1057,7 +1057,7 @@ def command_status(args):
         elif summary.stat().st_mtime < path.stat().st_mtime:
             flags.append("摘要早于草稿" if chinese else "summary older than draft")
         chapter_warnings += bool(flags)
-        rows.append((label(key), units, flags))
+        rows.append((zh_label(key) if chinese else label(key), units, flags))
     flags_count = len(research_flags()) if CHAPTERS.is_dir() else 0
     unit = "字" if chinese else "words"
     if chinese:

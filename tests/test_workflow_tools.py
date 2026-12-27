@@ -89,6 +89,8 @@ class WorkflowCliTests(unittest.TestCase):
         (self.root / "Summaries" / "chapter-002.md").write_text("# 第二章摘要\n\n她读信。\n", encoding="utf-8")
         status = self.run_book("status", "--strict")
         self.assertEqual(status.returncode, 0, status.stdout)
+        self.assertIn("第 2 章", status.stdout)
+        self.assertNotIn("Chapter 2", status.stdout)
         pack = self.run_book("context", "第二章", "--budget", "8000")
         self.assertEqual(pack.returncode, 0, pack.stderr)
         self.assertIn("第二章 信.md", pack.stdout)
