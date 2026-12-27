@@ -9,6 +9,9 @@ Commands:
     audit [chapters]     Find AI-sounding patterns (for example: audit 3 7)
     voice FILE [FILE]    Learn the author's style from their own writing
     continuity           Check the story against the continuity ledger
+    proofread            Check Chinese copy-editing basics (punctuation, brackets, typos)
+    status               Project health check (core files, outlines, summaries, research flags)
+    context CHAPTER      Assemble a token-budgeted context pack for one chapter
     lint                 Run Vale and Harper if they are installed
     export [docx|epub|pdf|all] [--draft]   Build the finished book
 
@@ -29,6 +32,13 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # local imports must not leave a __pycache__ in the author's project
+import context_pack
+import ledger
+import rules_zh
+import textstats
+import zh_lint
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT = SCRIPT_DIR.parents[2]
 CHAPTERS = PROJECT / "Chapters"
@@ -39,16 +49,44 @@ BASELINE = BANK / "Style" / "voice_baseline.json"
 IGNORE = BANK / "Style" / "audit_ignore.txt"
 LEDGER = BANK / "Core" / "continuity_ledger.md"
 FLAG = "[NEED RESEARCH"
-MIN_SAMPLE_WORDS = 300
-GOOD_SAMPLE_WORDS = 1500
 
+# Languages the audit has a rule set for. A chapter in any other language is
+# reported as not checked, never as clean.
+RULE_LANGUAGES = {"en", "zh"}
+UNIT_LABEL = {"en": "words", "zh": "字", "ja": "字", "ko": "字"}
+LANGUAGE_NAME = {"en": "English", "zh": "中文", "ja": "日本語", "ko": "한국어"}
+MIN_SAMPLE_UNITS = {"en": 300, "zh": 800, "ja": 800, "ko": 800}
+GOOD_SAMPLE_UNITS = {"en": 1500, "zh": 3000, "ja": 3000, "ko": 3000}
+CJK_FONT_CANDIDATES = (
+    "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "思源宋体",
+    "Songti SC", "STSong", "SimSun", "NSimSun", "Noto Serif CJK TC", "Noto Serif CJK JP",
+)
+TRIM_PRESETS = {"32k": "130x184mm", "32k-large": "140x203mm", "16k": "185x260mm",
+                "16k-alt": "170x228mm", "a5": "148x210mm", "a4": "210x297mm"}
+
+# Latin-script words, for the English-only checks further down. Chinese text is
+# counted per character in textstats.units().
 WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
-ABBREVIATIONS = re.compile(r"\b(Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc)\.")
 
 
 # ---------------------------------------------------------------- Chapters
 
-RETIRED = re.compile(r"^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*)([\s_.-]*\d+)?$")
+RETIRED = re.compile(
+    r"^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*"
+    r"|旧稿|旧版|草稿|备份|副本|存档|归档|废弃)([\s_.-]*\d+)?$"
+)
+CHINESE_NUMERAL = "零〇一二两三四五六七八九十百千万"
+# A Chinese-looking chapter name that still does not parse is reported, never skipped.
+CJK_CHAPTER = re.compile(
+    "^(?:第[零〇一二两三四五六七八九十百千万\\d]+[章回节]|序章|序言|楔子|尾声|后记|终章|间章|幕间|插章)"
+)
+PROLOGUE_PATTERNS = (r"^prologue(.*)$", r"^(?:序章|序言|楔子|序)(.*)$")
+EPILOGUE_PATTERNS = (r"^epilogue(.*)$", r"^(?:尾声|后记|终章|尾章|结局)(.*)$")
+CHAPTER_PATTERNS = (r"^chapter[\s_.-]*(\d+)(.*)$", r"^第\s*(\d+)\s*[章回](.*)$")
+CHAPTER_CN_PATTERN = "^第([" + CHINESE_NUMERAL + "]+)[章回](.*)$"
+INTERLUDE_PATTERNS = (r"^interlude[\s_.-]*(\d+)(.*)$", r"^(?:间章|幕间|插章)[\s_.-]*(\d+)(.*)$")
+INTERLUDE_CN_PATTERN = "^(?:间章|幕间|插章)[\\s_.-]*([" + CHINESE_NUMERAL + "]+)(.*)$"
+NONE_REFERENCES = {"-", "—", "–", "none", "n/a", "tbd", "open", "无", "未", "待定", "未定", "暂无"}
 
 
 class BookError(Exception):
@@ -57,24 +95,59 @@ class BookError(Exception):
 
 def chapter_key(stem):
     name = stem.lower()
-    match = re.match(r"^prologue(.*)$", name)
-    if match:
-        key, rest = (0, 0, 0), match.group(1)
-    else:
-        match = re.match(r"^chapter[\s_.-]*(\d+)(.*)$", name)
+    key, rest = None, None
+    for pattern in PROLOGUE_PATTERNS:
+        match = re.match(pattern, name)
         if match:
-            key, rest = (1, int(match.group(1)), 0), match.group(2)
-        else:
-            match = re.match(r"^interlude[\s_.-]*(\d+)(.*)$", name)
+            key, rest = (0, 0, 0), match.group(1)
+            break
+    if key is None:
+        for pattern in EPILOGUE_PATTERNS:
+            match = re.match(pattern, name)
+            if match:
+                key, rest = (2, 0, 0), match.group(1)
+                break
+    if key is None:
+        for pattern in CHAPTER_PATTERNS:
+            match = re.match(pattern, name)
+            if match:
+                key, rest = (1, int(match.group(1)), 0), match.group(2)
+                break
+    if key is None:
+        match = re.match(CHAPTER_CN_PATTERN, name)
+        if match:
+            number = textstats.chinese_number(match.group(1))
+            if number:
+                key, rest = (1, number, 0), match.group(2)
+    if key is None:
+        for pattern in INTERLUDE_PATTERNS:
+            match = re.match(pattern, name)
             if match:
                 key, rest = (1, int(match.group(1)), 1), match.group(2)
-            else:
-                match = re.match(r"^epilogue(.*)$", name)
-                if not match:
-                    return None
-                key, rest = (2, 0, 0), match.group(1)
-    rest = re.sub(r"[()]", " ", rest).strip(" \t_.-")
+                break
+    if key is None:
+        match = re.match(INTERLUDE_CN_PATTERN, name)
+        if match:
+            number = textstats.chinese_number(match.group(1))
+            if number:
+                key, rest = (1, number, 1), match.group(2)
+    if key is None:
+        return None
+    rest = re.sub(r"[()]", " ", rest).strip(" \t_.-\u3000·")
     return "retired" if RETIRED.match(rest) else key
+
+
+def canonical_stem(stem):
+    """The ASCII file stem for a chapter key: 第一章.md -> Chapter01.md."""
+    key = chapter_key(stem)
+    if key is None or key == "retired":
+        return stem
+    section, number, order = key
+    if section == 0:
+        return "Prologue"
+    if section == 2:
+        return "Epilogue"
+    return f"Interlude{number:02d}" if order else f"Chapter{number:02d}"
 
 
 def label(key):
@@ -86,17 +159,51 @@ def label(key):
     return f"Interlude {number}" if order else f"Chapter {number}"
 
 
+def zh_label(key):
+    section, number, order = key
+    if section == 0:
+        return "序章"
+    if section == 2:
+        return "尾声"
+    return f"间章 {number}" if order else f"第 {number} 章"
+
+
+WEBNOVEL_WORDS = ("网络小说", "网文", "连载", "爽文", "玄幻", "仙侠", "武侠", "古风", "古言", "宫斗", "系统流", "高武", "热血")
+GUFOER_WORDS = ("仙侠", "武侠", "古风", "古言", "宫斗", "历史")
+REXUE_WORDS = ("热血", "爽文", "玄幻", "高武", "系统")
+
+
+def genre_profile():
+    """Rule profile from the brief's Genre field: default, webnovel, gufeng or rexue."""
+    genre = (brief_field("Genre") or "").lower()
+    if not genre or not any(word in genre for word in WEBNOVEL_WORDS):
+        return "default"
+    if any(word in genre for word in GUFOER_WORDS):
+        return "gufeng"
+    if any(word in genre for word in REXUE_WORDS):
+        return "rexue"
+    return "webnovel"
+
+
 def parse_reference(text):
     text = (text or "").strip().lower().strip("*")
-    if not text or text in {"-", "—", "–", "none", "n/a", "tbd", "open"}:
+    if not text or text in NONE_REFERENCES:
         return None
-    if text.startswith("prologue"):
+    if text.startswith("prologue") or re.match(r"^(?:序章|序言|楔子|序)", text):
         return (0, 0, 0)
-    if text.startswith("epilogue"):
+    if text.startswith("epilogue") or re.match(r"^(?:尾声|后记|终章|结局|尾章)", text):
         return (2, 0, 0)
-    match = re.match(r"^interlude\s*(\d+)", text)
+    match = re.match(r"^interlude\s*(\d+)", text) or re.match(r"^(?:间章|幕间|插章)\s*(\d+)", text)
     if match:
         return (1, int(match.group(1)), 1)
+    match = re.match(r"^第\s*(\d+)\s*[章回节]", text)
+    if match:
+        return (1, int(match.group(1)), 0)
+    match = re.match(r"^第([零〇一二两三四五六七八九十百千万]+)[章回节]", text)
+    if match:
+        number = textstats.chinese_number(match.group(1))
+        if number:
+            return (1, number, 0)
     match = re.match(r"^(?:chapter|ch\.?)?\s*(\d+)", text)
     if match:
         return (1, int(match.group(1)), 0)
@@ -106,14 +213,22 @@ def parse_reference(text):
 def book_chapters():
     if not CHAPTERS.is_dir():
         raise BookError(f"No Chapters folder found at {CHAPTERS}")
-    found = {}
+    found, unreadable = {}, []
     for path in sorted(CHAPTERS.glob("*.md")):
         key = chapter_key(path.stem)
-        if key is None or key == "retired":
+        if key is None:
+            if CJK_CHAPTER.match(path.stem):
+                unreadable.append(path.name)
+            continue
+        if key == "retired":
             continue
         if key in found:
             raise BookError(f"Two files claim {label(key)}: {found[key].name} and {path.name}")
         found[key] = path
+    if unreadable:
+        raise BookError("These chapter file names are not recognised: " + ", ".join(unreadable) +
+                        ". Use names like Chapter01.md / 第一章.md, Prologue.md / 序章.md,"
+                        " Interlude01.md / 间章01.md, or Epilogue.md / 尾声.md.")
     return dict(sorted(found.items()))
 
 
@@ -155,31 +270,7 @@ class Paragraph:
 
 def split_dialogue(text):
     """Returns narration and dialogue as same-length strings, blanking the other."""
-    spans = []
-    start = None
-    for index, char in enumerate(text):
-        if start is None and char in '“"':
-            start = index
-        elif start is not None and char in '”"':
-            spans.append((start, index + 1))
-            start = None
-    if start is not None:
-        spans.append((start, len(text)))
-    if not spans:
-        pattern = r"(?:(?<=^)|(?<=[\s(]))[‘'](?=\S).+?[’'](?=[\s.,!?;:)]|$)"
-        spans = [match.span() for match in re.finditer(pattern, text, flags=re.S)]
-
-    def blank(segment):
-        return re.sub(r"[^\n]", " ", segment)
-
-    narration, dialogue, cursor = [], [], 0
-    for begin, end in spans:
-        narration += [text[cursor:begin], blank(text[begin:end])]
-        dialogue += [blank(text[cursor:begin]), text[begin:end]]
-        cursor = end
-    narration.append(text[cursor:])
-    dialogue.append(blank(text[cursor:]))
-    return "".join(narration), "".join(dialogue)
+    return textstats.split_dialogue(text)
 
 
 def parse_prose(text):
@@ -230,13 +321,12 @@ def parse_prose(text):
 
 
 def word_count(text):
-    return len(WORD.findall(text))
+    """Words for Latin scripts, characters (字) for Chinese. See textstats.units."""
+    return textstats.units(text)
 
 
 def sentences(text):
-    protected = ABBREVIATIONS.sub(lambda m: m.group(1) + "·", text)
-    found = re.findall(r"[^.!?…]+(?:[.!?…]+[\"”’')]*|$)", protected)
-    return [item.strip().replace("·", ".") for item in found if WORD.search(item)]
+    return textstats.sentences(text)
 
 
 def snippet(text, begin, end, width=42):
@@ -392,7 +482,9 @@ def collect(rule, paragraphs):
     return hits
 
 
-def measure_rates(paragraphs):
+def measure_rates(paragraphs, language="en"):
+    if language == "zh":
+        return rules_zh.rates(paragraphs)
     words = sum(word_count(item.text) for item in paragraphs) or 1
     return {rule.id: round(len(collect(rule, paragraphs)) * 1000 / words, 2) for rule in RATE_RULES}
 
@@ -407,7 +499,16 @@ def sentence_variation(paragraphs):
 def audit_chapter(key, path, baseline, ignores):
     paragraphs = parse_prose(read_text(path))
     words = sum(word_count(item.text) for item in paragraphs)
+    language = textstats.language("\n".join(item.text for item in paragraphs))
     findings = []
+    if language == "zh":
+        findings = rules_zh.audit(paragraphs, baseline, ignores, genre_profile())
+        return {"chapter": label(key), "display": zh_label(key), "words": words, "language": language,
+                "findings": findings, "paragraphs": paragraphs}
+    if language not in RULE_LANGUAGES:
+        # English rules on other scripts give false hits and false clean bills.
+        return {"chapter": label(key), "words": words, "language": language, "findings": findings,
+                "paragraphs": paragraphs}
     per_thousand = 1000 / (words or 1)
 
     def add(rule_id, level, title, count, detail, fix, hits):
@@ -466,7 +567,8 @@ def audit_chapter(key, path, baseline, ignores):
         add("anaphora", "REVIEW", "Repeated sentence openings", len(runs), f"{len(runs)} runs",
             "Keep one deliberate run per chapter and vary the rest.", runs)
 
-    return {"chapter": label(key), "words": words, "findings": findings, "paragraphs": paragraphs}
+    return {"chapter": label(key), "display": label(key), "words": words, "language": language,
+            "findings": findings, "paragraphs": paragraphs}
 
 
 def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
@@ -489,29 +591,77 @@ def repeated_phrases(chapters, ignores, size=5, min_chapters=3):
     return [(phrase, len(repeated[phrase])) for phrase in kept[:5]]
 
 
+DEFAULT_NAMES_ZH = re.compile("林凡|叶凡|萧炎|林动|陈默|苏婉|林婉儿|顾沉|陆景深|慕容雪|林晚|苏晴|叶尘")
+STOP_CHARS_ZH = set("的了是在我他她它们这那就也不和与而你有个上下中来看去说着过把被让给到得地很都又要会能可之其为以于所但只再才一没么什怎样吗吧呢啊")
+
+
+def repeated_phrases_zh(chapters, ignores, size=6, min_chapters=3):
+    if "repeated_phrase" in ignores:
+        return []
+    seen = defaultdict(set)
+    for result in chapters:
+        for paragraph in result["paragraphs"]:
+            for sentence in sentences(paragraph.narration):
+                chars = textstats.HAN.findall(sentence)
+                for index in range(len(chars) - size + 1):
+                    gram = "".join(chars[index:index + size])
+                    if sum(1 for char in gram if char not in STOP_CHARS_ZH) >= 3:
+                        seen[gram].add(result["chapter"])
+    repeated = {gram: names for gram, names in seen.items() if len(names) >= min_chapters}
+    kept = []
+    for gram in sorted(repeated, key=lambda item: (-len(repeated[item]), item)):
+        if not any(len(set(gram) & set(other)) >= 4 for other in kept):
+            kept.append(gram)
+    return [(gram, len(repeated[gram])) for gram in kept[:5]]
+
+
 def book_findings(results, ignores):
     notes = []
-    if len(results) >= 4:
-        lengths = [item["words"] for item in results]
+    checked = [item for item in results if item["language"] in RULE_LANGUAGES]
+    english = [item for item in checked if item["language"] == "en"]
+    chinese = [item for item in checked if item["language"] == "zh"]
+    if len(english) >= 4:
+        lengths = [item["words"] for item in english]
         if statistics.mean(lengths):
             variation = statistics.pstdev(lengths) / statistics.mean(lengths)
             if variation < 0.2 and "chapter_length" not in ignores:
                 notes.append("Chapters are all close to the same length. Real books usually vary more.")
         one_line = 0
-        for item in results:
+        for item in english:
             if item["paragraphs"] and len(sentences(item["paragraphs"][-1].text)) == 1:
                 one_line += 1
-        if one_line / len(results) > 0.5 and "chapter_endings" not in ignores:
-            notes.append(f"{one_line} of {len(results)} chapters end on a one-sentence paragraph. Vary the endings.")
-    for phrase, count in repeated_phrases(results, ignores):
+        if one_line / len(english) > 0.5 and "chapter_endings" not in ignores:
+            notes.append(f"{one_line} of {len(english)} chapters end on a one-sentence paragraph. Vary the endings.")
+    for phrase, count in repeated_phrases(english, ignores):
         notes.append(f"'{phrase}' appears in {count} chapters. Keep the strongest use.")
     names = Counter()
-    for item in results:
+    for item in english:
         for paragraph in item["paragraphs"]:
             names.update(DEFAULT_NAMES.findall(paragraph.text))
     for name, _ in names.most_common():
         if name.lower() not in ignores:
             notes.append(f"'{name}' is a name AI models overuse. If you chose it, add it to audit_ignore.txt.")
+    if len(chinese) >= 4:
+        lengths = [item["words"] for item in chinese]
+        if statistics.mean(lengths):
+            variation = statistics.pstdev(lengths) / statistics.mean(lengths)
+            if variation < 0.2 and "chapter_length" not in ignores:
+                notes.append("各章长度几乎一样。真实的长篇通常长短有起伏。")
+        one_line = 0
+        for item in chinese:
+            if item["paragraphs"] and len(sentences(item["paragraphs"][-1].text)) == 1:
+                one_line += 1
+        if one_line / len(chinese) > 0.5 and "chapter_endings" not in ignores:
+            notes.append(f"{len(chinese)} 章里有 {one_line} 章以单句段收尾。换几种收法。")
+    for gram, count in repeated_phrases_zh(chinese, ignores):
+        notes.append(f"「{gram}」在 {count} 章里出现。保留最有力的一处。")
+    names = Counter()
+    for item in chinese:
+        for paragraph in item["paragraphs"]:
+            names.update(DEFAULT_NAMES_ZH.findall(paragraph.text))
+    for name, _ in names.most_common():
+        if name not in ignores:
+            notes.append(f"「{name}」是模型爱用的名字。如果是你特意取的，把它加进 audit_ignore.txt。")
     return notes
 
 
@@ -525,38 +675,76 @@ def run_audit(requests):
     return results, book_findings(results, ignores), baseline
 
 
-def looks_non_english(results):
-    tokens = [word.lower() for item in results for paragraph in item["paragraphs"] for word in WORD.findall(paragraph.text)]
-    return len(tokens) >= 100 and sum(word in STOPWORDS for word in tokens) / len(tokens) < 0.15
+def unit_label(results):
+    languages = {item["language"] for item in results}
+    return UNIT_LABEL[next(iter(languages))] if len(languages) == 1 else "words/字"
+
+
+def uncovered_message(language):
+    if language == "zh":
+        return "没有中文规则集，本次未做文风检查。"
+    return f"No rule set for {LANGUAGE_NAME.get(language, language)}, so this chapter was not checked."
 
 
 def render_audit(results, notes, baseline, show_all=False):
     words = sum(item["words"] for item in results)
+    chinese = bool(results) and all(item["language"] == "zh" for item in results)
     fixes = sum(1 for item in results for finding in item["findings"] if finding["level"] == "FIX")
     reviews = sum(1 for item in results for finding in item["findings"] if finding["level"] == "REVIEW")
-    out = [f"Prose Audit: {len(results)} chapter(s), {words:,} words",
-           "These are patterns to read, not proof of AI writing. Nothing was changed."]
-    out.append("Compared with your own writing." if baseline else "Using default limits. Run the voice command to compare with your own style.")
-    if looks_non_english(results):
-        out.append("Note: these checks are built for English, so results for this text may not be useful.")
-    out.append(f"\nSummary: {fixes} to fix, {reviews} to review")
+    unchecked = [item for item in results if item["language"] not in RULE_LANGUAGES]
+    if chinese:
+        out = [f"文风审计：{len(results)} 章，{words:,} 字",
+               "这些只是供阅读的线索，不是 AI 写作的证据。本次没有改动任何文字。"]
+        out.append("正在与你的惯常写法对照。" if baseline else "使用默认限额。运行 voice 命令可对照你自己的文风。")
+        summary = f"\n摘要：{fixes} 处需修改，{reviews} 处可留意"
+        if unchecked:
+            summary += f"，{len(unchecked)} 章未检查"
+        out.append(summary)
+    else:
+        out = [f"Prose Audit: {len(results)} chapter(s), {words:,} {unit_label(results)}",
+               "These are patterns to read, not proof of AI writing. Nothing was changed."]
+        out.append("Compared with your own writing." if baseline else "Using default limits. Run the voice command to compare with your own style.")
+        summary = f"\nSummary: {fixes} to fix, {reviews} to review"
+        if unchecked:
+            summary += f", {len(unchecked)} chapter(s) not checked"
+        out.append(summary)
+    for item in unchecked:
+        out.append(f"\n{item.get('display') or item['chapter']} ({item['words']:,} {UNIT_LABEL[item['language']]})")
+        out.append(f"  {'未覆盖' if item['language'] == 'zh' else 'SKIPPED':<6} {uncovered_message(item['language'])}")
     for item in results:
         if not item["findings"]:
             continue
-        out.append(f"\n{item['chapter']} ({item['words']:,} words)")
+        name = item.get("display") or item["chapter"]
+        if chinese:
+            out.append(f"\n{name}（{item['words']:,} 字）")
+        else:
+            out.append(f"\n{name} ({item['words']:,} {UNIT_LABEL[item['language']]})")
         for finding in sorted(item["findings"], key=lambda entry: entry["level"]):
-            out.append(f"  {finding['level']:<6} {finding['title']}: {finding['detail']}")
-            out.append(f"         {finding['fix']}")
-            hits = finding["hits"] if show_all else finding["hits"][:3]
-            for hit in hits:
-                out.append(f"         line {hit['line']}: {hit['quote']}")
-            if len(finding["hits"]) > len(hits):
-                out.append(f"         and {len(finding['hits']) - len(hits)} more (use --all)")
+            if chinese:
+                level = "需修改" if finding["level"] == "FIX" else "可留意"
+                out.append(f"  {level}  {finding['title']}：{finding['detail']}")
+                out.append(f"          {finding['fix']}")
+                hits = finding["hits"] if show_all else finding["hits"][:3]
+                for hit in hits:
+                    out.append(f"          行 {hit['line']}：{hit['quote']}")
+                if len(finding["hits"]) > len(hits):
+                    out.append(f"          另有 {len(finding['hits']) - len(hits)} 处（用 --all 查看）")
+            else:
+                out.append(f"  {finding['level']:<6} {finding['title']}: {finding['detail']}")
+                out.append(f"         {finding['fix']}")
+                hits = finding["hits"] if show_all else finding["hits"][:3]
+                for hit in hits:
+                    out.append(f"         line {hit['line']}: {hit['quote']}")
+                if len(finding["hits"]) > len(hits):
+                    out.append(f"         and {len(finding['hits']) - len(hits)} more (use --all)")
     if notes:
-        out.append("\nWhole book")
+        out.append("\n全书" if chinese else "\nWhole book")
         out += [f"  - {note}" for note in notes]
     if not fixes and not reviews and not notes:
-        out.append("\nNo patterns found. If it reads well, leave it alone.")
+        if unchecked:
+            out.append("\n未检查的章节不能视为通过。" if chinese else "\nNothing was checked, so this is not a clean result.")
+        else:
+            out.append("\n没有发现成片的模式。读着顺，就别动。" if chinese else "\nNo patterns found. If it reads well, leave it alone.")
     return "\n".join(out)
 
 
@@ -592,21 +780,30 @@ def command_voice(args):
         paragraphs += parse_prose(read_text(path))
         names.append(path.name)
     words = sum(word_count(item.text) for item in paragraphs)
-    if words < MIN_SAMPLE_WORDS:
-        raise BookError(f"The sample has {words} words. Please use at least {MIN_SAMPLE_WORDS}, ideally {GOOD_SAMPLE_WORDS}+.")
-    baseline = {"version": 1, "sample_words": words, "samples": names,
-                "sentence_variation": sentence_variation(paragraphs), "rates": measure_rates(paragraphs)}
-    write_atomic(BASELINE, json.dumps(baseline, indent=2) + "\n")
-    print(f"Learned your style from {words:,} words. Saved to {BASELINE.relative_to(PROJECT)}")
-    if words < GOOD_SAMPLE_WORDS:
-        print(f"Tip: a sample of {GOOD_SAMPLE_WORDS:,}+ words gives more reliable results.")
-    print(f"Your em dashes: {baseline['rates']['em_dash']} per 1,000 words in narration.")
+    language = textstats.language("\n".join(item.text for item in paragraphs))
+    unit = UNIT_LABEL[language]
+    minimum, good = MIN_SAMPLE_UNITS[language], GOOD_SAMPLE_UNITS[language]
+    if words < minimum:
+        raise BookError(f"The sample has {words} {unit}. Please use at least {minimum}, ideally {good}+.")
+    covered = language in RULE_LANGUAGES
+    baseline = {"version": 1, "language": language, "sample_words": words, "samples": names,
+                "sentence_variation": sentence_variation(paragraphs),
+                "rates": measure_rates(paragraphs, language) if covered else {}}
+    write_atomic(BASELINE, json.dumps(baseline, indent=2, ensure_ascii=False) + "\n")
+    print(f"Learned your style from {words:,} {unit}. Saved to {BASELINE.relative_to(PROJECT)}")
+    if words < good:
+        print(f"Tip: a sample of {good:,}+ {unit} gives more reliable results.")
+    if language == "en":
+        print(f"Your em dashes: {baseline['rates']['em_dash']} per 1,000 words in narration.")
+    elif language == "zh":
+        print(f"已记录 {len(baseline['rates'])} 条中文规则的基线；审计时你的常用写法会放宽对应限额。")
+    else:
+        print(uncovered_message(language) + " Only sentence rhythm was saved.")
     return 0
 
 
 # ---------------------------------------------------------------- Continuity
 
-COLORS = set("amber black blond blonde blue brown chestnut copper dark gold golden gray green grey hazel red silver violet white".split())
 NOT_NAMES = set(
     "about after again also always another before being both could down during each even every first from have here "
     "just last later like many more most much never next nothing once only other over perhaps same since some still "
@@ -621,6 +818,7 @@ def parse_tables(text):
         stripped = line.strip()
         if stripped.startswith("## "):
             section, header = stripped[3:].strip().lower(), None
+            tables.setdefault(section, [])  # remember the heading even when it has no rows yet
         elif section and stripped.startswith("|"):
             cells = [cell.strip() for cell in stripped.strip("|").split("|")]
             if header is None:
@@ -636,11 +834,12 @@ def parse_tables(text):
 
 
 def split_list(text):
-    return [item.strip() for item in (text or "").split(",") if item.strip() and not item.strip().startswith("[")]
+    return [item.strip() for item in re.split(r"[,，、;；]", text or "")
+            if item.strip() and not item.strip().startswith("[")]
 
 
 def contains(term, text):
-    return re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.IGNORECASE)
+    return ledger.find_term(term, text)
 
 
 def edit_distance(first, second):
@@ -658,26 +857,37 @@ def check_continuity():
     errors, warnings, notes = [], [], []
     if not LEDGER.is_file():
         return errors, warnings, ["No continuity ledger found, so continuity was not checked."]
-    tables = parse_tables(read_text(LEDGER))
+    # Chinese ledgers use Chinese section and column headings; both map onto the canonical names.
+    tables = ledger.canonical_tables(parse_tables(read_text(LEDGER)))
     chapters = {key: parse_prose(read_text(path)) for key, path in book_chapters().items()}
     full = {key: "\n".join(item.text for item in value) for key, value in chapters.items()}
+
+    # Say so when nothing was compared, instead of reporting that all is well.
+    if not any(section in tables for section in ledger.LEDGER_SECTIONS):
+        notes.append("No recognised ledger sections (characters, promises, secrets, facts) were found, "
+                     "so nothing was checked. The ledger needs those section headings and table columns.")
 
     def reference(row, column, owner):
         raw = row.get(column, "")
         if not raw or raw.startswith("["):
             return None
         key = parse_reference(raw)
-        if key is None and raw.strip().lower() not in {"-", "—", "–", "none", "n/a", "tbd", "open"}:
-            errors.append(f"{owner}: cannot read chapter '{raw}' in '{column}'. Use a form like 'Ch 3'.")
+        if key is None and raw.strip().lower() not in NONE_REFERENCES:
+            errors.append(f"{owner}: cannot read chapter '{raw}' in '{column}'. "
+                          "Use a form like 'Ch 3', '第 3 章' or '第三章'.")
         return key
 
-    known = set()
+    known, all_names, short_terms = set(), [], set()
     for row in tables.get("characters", []):
         name = row.get("name", "")
         aliases = split_list(row.get("aliases"))
-        terms = [name] + aliases
+        terms = [term for term in [name] + aliases if term.strip()]
         for term in terms:
+            all_names.append(term.strip())
+            if ledger.is_short_cjk(term):
+                short_terms.add(term.strip())
             known.update(token.lower() for token in WORD.findall(term))
+        searchable = [term for term in terms if not ledger.is_short_cjk(term)]
         death = reference(row, "dies in", name)
         if death is None:
             continue
@@ -685,11 +895,14 @@ def check_continuity():
             if key <= death:
                 continue
             for paragraph in paragraphs:
-                match = next((found for found in (contains(term, paragraph.narration) for term in terms) if found), None)
+                match = next((found for found in (contains(term, paragraph.narration) for term in searchable) if found), None)
                 if match:
                     line = paragraph.line_at(match.start())
                     warnings.append(f"{label(key)}, line {line}: {name} appears after dying in {label(death)}. Is this a memory or flashback?")
                     break
+    for term in sorted(short_terms):
+        warnings.append(f"'{term}' is a one-character name, which is too short to search reliably. "
+                        "Use the full name, or leave the one-character form out of the ledger.")
 
     for row in tables.get("promises", []):
         title = row.get("promise", "")
@@ -726,24 +939,22 @@ def check_continuity():
         grouped[(subject, attribute.lower())].append((since, row.get("value", "")))
     for (subject, attribute), values in grouped.items():
         values.sort(key=lambda item: item[0])
+        kind = ledger.attribute_kind(attribute)
         for (first, one), (second, two) in zip(values, values[1:]):
-            if first == second and one.lower() != two.lower():
+            if first == second and not ledger.values_match(one, two, kind):
                 errors.append(f"{subject}'s {attribute} is both '{one}' and '{two}' from the same point in the story.")
-        noun = {"eyes": r"eyes?", "eye color": r"eyes?", "eye colour": r"eyes?", "hair": r"hair"}.get(attribute)
-        if not noun:
+        if not kind:
             continue
         for key, text in full.items():
             current = next((value for since, value in reversed(values) if since <= key), None)
-            canon = {word.lower() for word in WORD.findall(current or "")} & COLORS
-            if not canon:
+            allowed = ledger.value_colors(current or "", kind)
+            if not allowed:
                 continue
             for sentence in sentences(text):
-                if not contains(subject, sentence) or not re.search(rf"\b{noun}\b", sentence, re.IGNORECASE):
+                if not contains(subject, sentence) or not ledger.has_attribute(sentence, kind):
                     continue
-                stated = {word.lower() for word in WORD.findall(sentence)} & COLORS
-                normalized = {"grey" if word == "gray" else word for word in stated}
-                allowed = {"grey" if word == "gray" else word for word in canon}
-                if normalized and not normalized & allowed:
+                stated = ledger.color_words(sentence, kind)
+                if stated and not stated & allowed:
                     warnings.append(f"{label(key)}: {subject}'s {attribute} should be {current}: {sentence[:90]}")
 
     if known:
@@ -761,6 +972,13 @@ def check_continuity():
                     suspects[word] = (token, match, key)
         for token, match, key in suspects.values():
             warnings.append(f"{label(key)}: '{token}' looks like a misspelling of '{match.title()}'.")
+
+    # Chinese names have no capitals to drift, so look for a name-like window that differs by one character.
+    cjk_names = sorted({name for name in all_names if textstats.han_count(name) >= 3})
+    if cjk_names:
+        for key, text in full.items():
+            for variant, name in ledger.cjk_typo_candidates(cjk_names, text):
+                warnings.append(f"{label(key)}：'{variant}' 与账本人名 '{name}' 只差一个字，是否写错？")
     return errors, warnings, notes
 
 
@@ -778,6 +996,170 @@ def command_continuity(_args):
     errors, warnings, notes = check_continuity()
     print(render_continuity(errors, warnings, notes))
     return 1 if errors else 0
+
+
+STATUS_CORE_FILES = (
+    "book-memory-bank/Core/projectbrief.md", "book-memory-bank/Core/story_structure.md",
+    "book-memory-bank/Core/world_and_characters.md", "book-memory-bank/Core/continuity_ledger.md",
+    "book-memory-bank/Core/activeContext.md", "book-memory-bank/Core/progress.md",
+    "book-memory-bank/Core/decisions.md", "book-memory-bank/Style/style_guide.md",
+)
+
+
+def outline_candidates(chapter_path):
+    folder = PROJECT / "Outlines" / "Chapter_Outlines"
+    names = [chapter_path.stem + "_Outline.md"]
+    ascii_name = canonical_stem(chapter_path.stem) + "_Outline.md"
+    if ascii_name not in names:
+        names.append(ascii_name)
+    return [folder / name for name in names]
+
+
+def outline_path(chapter_path):
+    candidates = outline_candidates(chapter_path)
+    return next((path for path in candidates if path.is_file()), candidates[0])
+
+
+def summary_path(chapter_path):
+    key = chapter_key(chapter_path.stem)
+    if key is not None and key != "retired":
+        section, number, order = key
+        if section == 0:
+            name = "prologue.md"
+        elif section == 2:
+            name = "epilogue.md"
+        elif order:
+            name = "interlude-%03d.md" % number
+        else:
+            name = "chapter-%03d.md" % number
+    else:
+        name = canonical_stem(chapter_path.stem) + ".md"
+    return PROJECT / "Summaries" / name
+
+
+def command_status(args):
+    chinese = book_language() == "zh"
+    warnings = []
+    for relative in STATUS_CORE_FILES:
+        if not (PROJECT / relative).is_file():
+            warnings.append("缺少核心文件：" + relative if chinese else "missing core file: " + relative)
+    chapters = book_chapters() if CHAPTERS.is_dir() else {}
+    rows, total, chapter_warnings = [], 0, 0
+    for key, path in chapters.items():
+        units = sum(word_count(item.text) for item in parse_prose(read_text(path)))
+        total += units
+        flags = []
+        if not any(candidate.is_file() for candidate in outline_candidates(path)):
+            flags.append("缺大纲" if chinese else "missing outline")
+        summary = summary_path(path)
+        if not summary.is_file():
+            flags.append("缺摘要" if chinese else "missing summary")
+        elif summary.stat().st_mtime < path.stat().st_mtime:
+            flags.append("摘要早于草稿" if chinese else "summary older than draft")
+        chapter_warnings += bool(flags)
+        rows.append((zh_label(key) if chinese else label(key), units, flags))
+    flags_count = len(research_flags()) if CHAPTERS.is_dir() else 0
+    unit = "字" if chinese else "words"
+    if chinese:
+        print(f"项目体检：{len(chapters)} 章，{total:,} {unit}")
+        for name, units, flags in rows:
+            suffix = "（" + "；".join(flags) + "）" if flags else ""
+            print(f"  {name}: {units:,} {unit}{suffix}")
+        print(f"  [NEED RESEARCH] 待解决：{flags_count} 个")
+        if warnings:
+            print("\n警告：")
+            for item in warnings:
+                print(f"  - {item}")
+        else:
+            print("\n核心文件齐全。")
+        if not rows:
+            print("\n还没有章节。")
+    else:
+        print(f"Project status: {len(chapters)} chapter(s), {total:,} {unit}")
+        for name, units, flags in rows:
+            suffix = " (" + ", ".join(flags) + ")" if flags else ""
+            print(f"  {name}: {units:,} {unit}{suffix}")
+        print(f"  open [NEED RESEARCH] flags: {flags_count}")
+        if warnings:
+            print("\nWarnings:")
+            for item in warnings:
+                print(f"  - {item}")
+        else:
+            print("\nCore files present.")
+    return 1 if args.strict and (warnings or chapter_warnings) else 0
+
+
+def command_context(args):
+    try:
+        packet, _notes, used = context_pack.build_pack(
+            PROJECT, args.chapter, budget=args.budget, previous=args.previous,
+            includes=args.include or [], include_draft=args.include_draft)
+    except ValueError as error:
+        raise BookError(str(error))
+    if args.output:
+        target = Path(args.output)
+        if not target.is_absolute():
+            target = PROJECT / target
+        target = target.resolve()
+        if target != PROJECT and PROJECT not in target.parents:
+            raise BookError("--output 必须位于项目目录内。")
+        write_atomic(target, packet)
+        print(f"上下文包已写入 {target}（估算 {used:,} tokens）")
+    else:
+        print(packet)
+    return 0
+
+
+def command_proofread(args):
+    chapters = select_chapters(args.chapters)
+    if not chapters:
+        raise BookError("No chapters found yet. Add a file such as Chapters/Chapter01.md.")
+    entries = []
+    for key, path in chapters.items():
+        text = read_text(path)
+        language = textstats.language(text)
+        if language != "zh":
+            entries.append({"chapter": label(key), "language": language, "skipped": True})
+            continue
+        findings = zh_lint.check_text(text)
+        entries.append({"chapter": label(key), "display": zh_label(key), "language": language,
+                        "units": word_count(text), "findings": findings,
+                        "machine_error_rate": zh_lint.error_rate(findings, text)})
+    checked = [entry for entry in entries if not entry.get("skipped")]
+    total_units = sum(entry["units"] for entry in checked)
+    fixes = sum(item["count"] for entry in checked for item in entry["findings"] if item["level"] == "FIX")
+    reviews = sum(item["count"] for entry in checked for item in entry["findings"] if item["level"] == "REVIEW")
+    total_rate = round(fixes * 10000 / (total_units or 1), 1)
+    if args.json:
+        print(json.dumps({"chapters": entries,
+                          "summary": {"units": total_units, "fix": fixes, "review": reviews,
+                                      "machine_error_rate": total_rate}},
+                         ensure_ascii=False, indent=2))
+        return 0
+    if not checked:
+        print("没有中文章节，未做校对。")
+        return 0
+    print(f"中文校对：{len(checked)} 章，{total_units:,} 字")
+    print("只列出可机检的问题，不是官方质检结论，也不替代三审三校。")
+    print(f"\n摘要：{fixes} 处需修改，{reviews} 处可留意；可机检差错率 {total_rate} / 万字")
+    for entry in entries:
+        if entry.get("skipped"):
+            print(f"\n{entry['chapter']}：非中文（{entry['language']}），跳过校对。")
+            continue
+        if not entry["findings"]:
+            continue
+        print(f"\n{entry['display']}（{entry['units']:,} 字）")
+        for finding in sorted(entry["findings"], key=lambda item: item["level"]):
+            level = "需修改" if finding["level"] == "FIX" else "可留意"
+            print(f"  {level}  {finding['title']}：{finding['detail']}")
+            print(f"          {finding['fix']}")
+            for hit in finding["hits"][:5]:
+                print(f"          行 {hit['line']}：{hit['quote']}")
+            if len(finding["hits"]) > 5:
+                print(f"          另有 {len(finding['hits']) - 5} 处")
+    if not fixes and not reviews:
+        print("\n没有发现可机检的问题。")
+    return 0
 
 
 # ---------------------------------------------------------------- Check, doctor, lint
@@ -828,6 +1210,9 @@ def command_doctor(_args):
             print(f"  ok  {command}: {purpose}")
         else:
             print(f"  --  {command}: {purpose} ({url})")
+    if shutil.which("typst"):
+        chosen = cjk_font()
+        print(f"  {'ok' if chosen else '--'}  Chinese PDF font: {chosen or 'none found (install Noto Serif CJK SC, or use Songti SC / SimSun)'}")
     return 0
 
 
@@ -889,27 +1274,80 @@ def brief_field(name):
     return match.group(1).strip()
 
 
-def build_docx(draft):
+def brief_language():
+    raw = (brief_field("Language") or "").strip().lower()
+    if not raw or raw.startswith("["):
+        return None
+    if raw.startswith("zh") or "中文" in raw or "简体" in raw or "繁体" in raw:
+        return "zh"
+    if raw.startswith("en") or raw == "english":
+        return "en"
+    return None
+
+
+def book_language():
+    """Chinese or English for export choices: the brief's Language first, then the chapters."""
+    explicit = brief_language()
+    if explicit:
+        return explicit
+    try:
+        paragraphs = [paragraph for path in book_chapters().values() for paragraph in parse_prose(read_text(path))]
+    except BookError:
+        return "en"
+    return textstats.language("\n".join(paragraph.text for paragraph in paragraphs)) if paragraphs else "en"
+
+
+def typst_fonts():
+    if not shutil.which("typst"):
+        return set()
+    result = subprocess.run(["typst", "fonts"], capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", check=False)
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def cjk_font(available=None):
+    available = typst_fonts() if available is None else available
+    return next((name for name in CJK_FONT_CANDIDATES if name in available), None)
+
+
+def parse_trim(value):
+    original = value
+    value = TRIM_PRESETS.get(value.strip().lower(), value.strip().lower())
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(mm|in|cm)?", value)
+    if not match:
+        raise BookError(f"Trim size '{original}' should look like 130x184mm, 5.5x8.5 or a preset "
+                        f"({', '.join(TRIM_PRESETS)}).")
+    unit = match.group(3) or "in"
+    return f"{match.group(1)}{unit}", f"{match.group(2)}{unit}"
+
+
+def build_docx(draft, language=None):
     flags = ["--no-open"] + (["--draft"] if draft else [])
+    env = dict(os.environ, BOOK_LANGUAGE=language or book_language())
     if os.name == "nt":
         command = ["cmd", "/c", str(SCRIPT_DIR / "generate_docx.bat")] + flags
     else:
         command = ["bash", str(SCRIPT_DIR / "generate_docx.sh")] + flags
-    status = subprocess.run(command, check=False).returncode
+    status = subprocess.run(command, check=False, env=env).returncode
     if status:
         raise BookError("The Word export failed. Your previous document was kept.")
 
 
-def build_epub(draft):
+def build_epub(draft, language=None):
+    language = language or book_language()
     run_combine(strict=not draft)
     target = MANUSCRIPT / ("BOOK_DRAFT.epub" if draft else "BOOK.epub")
     descriptor, temporary = tempfile.mkstemp(dir=str(MANUSCRIPT), prefix=".book", suffix=".epub")
     os.close(descriptor)
     try:
         title = brief_field("Title") or PROJECT.name
+        lang_code = "zh-CN" if language == "zh" else (brief_field("Language") or "en")
         command = ["pandoc", str(MANUSCRIPT / "COMBINED.md"), "-o", temporary, "--from", "markdown", "--to", "epub3",
                    "--toc", "--split-level=1", f"--lua-filter={SCRIPT_DIR / 'page_breaks.lua'}",
-                   f"--metadata=title:{title}", f"--metadata=lang:{brief_field('Language') or 'en'}"]
+                   f"--lua-filter={SCRIPT_DIR / 'cjk_softbreak.lua'}",
+                   f"--metadata=title:{title}", f"--metadata=lang:{lang_code}"]
+        if language == "zh" and (SCRIPT_DIR / "epub-zh.css").is_file():
+            command.append(f"--css={SCRIPT_DIR / 'epub-zh.css'}")
         author = brief_field("Author")
         if author:
             command.append(f"--metadata=author:{author}")
@@ -942,21 +1380,32 @@ PDF_STYLES = {
 }
 
 
-def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True):
-    """Print-ready PDF from the Markdown chapters, set with Production/Print/trade.typ."""
+def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True, language=None):
+    """Print-ready PDF from the Markdown chapters, set with Production/Print/trade(-zh).typ."""
     if not shutil.which("typst"):
         raise BookError("PDF export needs Typst: https://typst.app/open-source/. Your files were not changed.")
-    match = re.fullmatch(r"(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)", trim)
-    if not match:
-        raise BookError(f"Trim size '{trim}' should look like 5.5x8.5 (width x height in inches).")
+    language = language or book_language()
+    chinese = language == "zh"
+    width, height = parse_trim(trim)
+    font_setting = ""
+    if chinese:
+        chosen = cjk_font()
+        if not chosen:
+            raise BookError("PDF export for a Chinese book needs a Chinese font that Typst can see. "
+                            "Install Noto Serif CJK SC (Ubuntu: sudo apt install fonts-noto-cjk; "
+                            "macOS: brew install --cask font-noto-serif-cjk-sc), or make Songti SC / SimSun available. "
+                            "Your files were not changed.")
+        # Chinese font first: with a Latin font first, 破折号 is only 1.48em wide (D23).
+        font_setting = f"font: ({typst_string(chosen)}, {typst_string('Libertinus Serif')}), "
     run_combine(strict=not draft)
-    template = BANK / "Production" / "Print" / "trade.typ"
+    template = BANK / "Production" / "Print" / ("trade-zh.typ" if chinese else "trade.typ")
     target = MANUSCRIPT / ("BOOK_DRAFT.pdf" if draft else "BOOK.pdf")
     # The build folder sits beside Chapters/, so image paths written in chapters still resolve.
     work = Path(tempfile.mkdtemp(dir=str(PROJECT), prefix=".print-"))
     try:
         converted = subprocess.run(["pandoc", str(MANUSCRIPT / "COMBINED.md"), "--from", "markdown", "--to", "typst",
-                                    f"--lua-filter={SCRIPT_DIR / 'page_breaks.lua'}"],
+                                    f"--lua-filter={SCRIPT_DIR / 'page_breaks.lua'}",
+                                    f"--lua-filter={SCRIPT_DIR / 'cjk_softbreak.lua'}"],
                                    capture_output=True, text=True, encoding="utf-8", check=False)
         if converted.returncode:
             raise BookError("Pandoc could not convert the chapters. Your previous PDF was kept.")
@@ -964,7 +1413,7 @@ def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True):
         (work / "body.typ").write_text(load + converted.stdout, encoding="utf-8")
         title = brief_field("Title") or PROJECT.name
         settings = (f"title: {typst_string(title)}, author: {typst_string(brief_field('Author') or '')}, "
-                    f"trim: ({match.group(1)}in, {match.group(2)}in), "
+                    f"{font_setting}trim: ({width}, {height}), "
                     f"chapter-start: {typst_string('recto' if recto or style == 'nonfiction' else 'any')}, {PDF_STYLES[style]}")
         main = work / "main.typ"
         main.write_text(f"{load}#show: book.with({settings})\n#include \"body.typ\"\n", encoding="utf-8")
@@ -973,6 +1422,8 @@ def build_pdf(draft, trim="5.5x8.5", recto=False, style="fiction", check=True):
                                capture_output=True, text=True, encoding="utf-8", check=False)
         if built.returncode:
             raise BookError("Typst could not build the PDF. Your previous PDF was kept.\n" + built.stderr.strip())
+        if built.stderr.strip():
+            print(built.stderr.strip())
         if check:
             report_page_fill(main)
         os.replace(str(output), str(target))
@@ -1000,12 +1451,13 @@ def command_export(args):
     if not shutil.which("pandoc"):
         raise BookError("Export needs Pandoc: https://pandoc.org/installing.html. Your files were not changed.")
     MANUSCRIPT.mkdir(exist_ok=True)
+    language = args.lang or book_language()
     if args.format in {"docx", "all"}:
-        build_docx(args.draft)
+        build_docx(args.draft, language)
     if args.format in {"epub", "all"}:
-        build_epub(args.draft)
+        build_epub(args.draft, language)
     if args.format == "pdf" or (args.format == "all" and shutil.which("typst")):
-        build_pdf(args.draft, args.trim, args.recto, args.style)
+        build_pdf(args.draft, args.trim, args.recto, args.style, language=language)
     elif args.format == "all":
         print("PDF skipped: install Typst for a print-ready PDF (https://typst.app/open-source/).")
     return 0
@@ -1032,11 +1484,32 @@ def main(argv=None):
     voice.add_argument("files", nargs="+", help="text or Markdown files the author wrote")
     voice.set_defaults(run=command_voice)
     commands.add_parser("continuity", help="check the continuity ledger").set_defaults(run=command_continuity)
+    proofread = commands.add_parser("proofread", help="check Chinese copy-editing basics")
+    proofread.add_argument("chapters", nargs="*", help="chapter numbers, or 第三章 (default: all)")
+    proofread.add_argument("--json", action="store_true", help="print JSON for other tools")
+    proofread.set_defaults(run=command_proofread)
+    status = commands.add_parser("status", help="project health check")
+    status.add_argument("--strict", action="store_true", help="exit nonzero on warnings")
+    status.set_defaults(run=command_status)
+    context = commands.add_parser("context", help="assemble a token-budgeted context pack for one chapter")
+    context.add_argument("chapter", help="chapter number such as 3, or a file stem such as Chapter03")
+    context.add_argument("--budget", type=int, default=context_pack.DEFAULT_BUDGET,
+                         help="token budget (default %d)" % context_pack.DEFAULT_BUDGET)
+    context.add_argument("--previous", type=int, default=2,
+                         help="how many previous chapter summaries to include (default 2)")
+    context.add_argument("--include", action="append", default=[], metavar="PATH",
+                         help="extra project file to include (repeatable)")
+    context.add_argument("--include-draft", action="store_true", help="include the chapter's current draft")
+    context.add_argument("--output", help="write the pack to a file inside the project instead of stdout")
+    context.set_defaults(run=command_context)
     commands.add_parser("lint", help="run Vale and Harper if installed").set_defaults(run=command_lint)
     export = commands.add_parser("export", help="build Word, EPUB and print PDF files")
     export.add_argument("format", nargs="?", choices=["docx", "epub", "pdf", "all"], default="docx")
     export.add_argument("--draft", action="store_true", help="allow research flags and write a draft copy")
-    export.add_argument("--trim", default="5.5x8.5", help="PDF page size in inches, width x height (default 5.5x8.5)")
+    export.add_argument("--trim", default="5.5x8.5",
+                        help="PDF page size: 5.5x8.5, 130x184mm, or a preset (%s)" % ", ".join(TRIM_PRESETS))
+    export.add_argument("--lang", choices=["en", "zh"], default=None,
+                        help="book language for export (default: brief Language, then the chapters)")
     export.add_argument("--recto", action="store_true", help="start every chapter on a right-hand page")
     export.add_argument("--style", choices=sorted(PDF_STYLES), default="fiction",
                         help="PDF conventions: fiction (default), nonfiction or early-reader")

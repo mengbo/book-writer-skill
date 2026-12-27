@@ -12,6 +12,7 @@ set "MANUSCRIPT=%~dp0..\..\..\Manuscript"
 set "COMBINED=%MANUSCRIPT%\COMBINED.md"
 set "REFERENCE=%SCRIPTS%reference.docx"
 set "FILTER=%SCRIPTS%page_breaks.lua"
+set "SOFTBREAK=%SCRIPTS%cjk_softbreak.lua"
 set "OUTPUT=%MANUSCRIPT%\BOOK.docx"
 set "STRICT=-Strict"
 set "OPEN=1"
@@ -52,11 +53,16 @@ set "CODE=%ERRORLEVEL%"
 if "%CODE%"=="3" echo For a review copy that keeps the flags, run: generate_docx.bat --draft
 if not "%CODE%"=="0" goto fail
 
+set "LANG_CODE=%BOOK_LANGUAGE%"
+if not defined LANG_CODE if exist "%SCRIPTS%..\..\Core\projectbrief.md" (
+    findstr /b /i /c:"**Language**:" "%SCRIPTS%..\..\Core\projectbrief.md" | findstr /i /r "zh" >nul && set "LANG_CODE=zh"
+)
+if "%LANG_CODE%"=="zh" if exist "%SCRIPTS%reference-zh.docx" set "REFERENCE=%SCRIPTS%reference-zh.docx"
 set "TEMP_DOCX=%MANUSCRIPT%\.book_%RANDOM%%RANDOM%.docx"
 if exist "%REFERENCE%" (
-    pandoc -s "%COMBINED%" -o "%TEMP_DOCX%" --from markdown --to docx --lua-filter="%FILTER%" --reference-doc="%REFERENCE%"
+    pandoc -s "%COMBINED%" -o "%TEMP_DOCX%" --from markdown --to docx --lua-filter="%FILTER%" --lua-filter="%SOFTBREAK%" --reference-doc="%REFERENCE%"
 ) else (
-    pandoc -s "%COMBINED%" -o "%TEMP_DOCX%" --from markdown --to docx --lua-filter="%FILTER%"
+    pandoc -s "%COMBINED%" -o "%TEMP_DOCX%" --from markdown --to docx --lua-filter="%FILTER%" --lua-filter="%SOFTBREAK%"
 )
 if errorlevel 1 (
     if exist "%TEMP_DOCX%" del "%TEMP_DOCX%"

@@ -226,3 +226,15 @@ Kindness & empathy, courage & bravery, honesty & integrity, friendship & loyalty
 - Include scary content inappropriate for age
 - Sacrifice story for rhyme
 - Include too much text per page
+
+---
+
+## Chinese children's books
+
+English phonics, sight words and CVC word lists do not transfer. For Chinese:
+
+- **Length by age:** 2–4 picture book 100–300 字 total; 5–7 picture book / bridge book 500–1,500 字; 8–12 chapter book 15,000–60,000 字 with short chapters (1,000–3,000 字). See `references/chinese_genres.md`.
+- **Characters and pinyin:** 2–4 year olds rely on the pictures and an adult reading aloud; keep sentences short and repetitive. For 5–7, simple pinyin (with tone marks) can be added, but keep the annotation style consistent throughout the book.
+- **Rhyme:** rhyme on Mandarin finals (中华新韵). Never sacrifice meaning for a rhyme, and do not force 儿化.
+- **Rhythm checks:** repetition, refrains and onomatopoeia are features of the form. Do not run the Chinese rhythm checks on children's books; `book.py` also expects a genre profile that relaxes web-fiction limits.
+- **Tone:** no preaching; let the lesson grow out of the story. Children's books in Chinese often end on a warm image rather than a stated moral.

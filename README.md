@@ -12,6 +12,8 @@ Plan it, draft it, revise it, and get it ready to publish, with characters and p
 
 </div>
 
+[简体中文](./README.zh-CN.md)
+
 ---
 
 ## 🎉 New in 3.0

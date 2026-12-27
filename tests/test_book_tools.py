@@ -259,5 +259,183 @@ class MiscTests(Base):
         self.assertIn("Pandoc", result.stderr)
 
 
+ZH = ("他不是不想说，而是不知道该怎么说。她抬起头，眼中闪过一丝不易察觉的悲伤。"
+      "“你到底在想什么？”她问。空气仿佛凝固了。")
+
+
+class ChineseTests(Base):
+    def test_chinese_is_measured_in_characters(self):
+        self.book.chapter("Chapter01", ZH)
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual(data["chapters"][0]["language"], "zh")
+        self.assertEqual(data["chapters"][0]["words"], 57)
+
+    def test_uncovered_language_is_never_called_clean(self):
+        self.book.chapter("Chapter01", "彼は言った。「こんにちは」これはテストです。")
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("SKIPPED", result.stdout)
+        self.assertIn("was not checked", result.stdout)
+        self.assertIn("not a clean result", result.stdout)
+        self.assertNotIn("No patterns found", result.stdout)
+
+    def test_chinese_uses_chinese_rules_not_english_ones(self):
+        self.book.chapter("Chapter01", ZH + "\n\n她看着窗外——看着那片土地——心中涌起一股情绪。")
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        rules = {finding["rule"] for finding in data["chapters"][0]["findings"]}
+        self.assertIn("structure.not-but", rules)
+        self.assertNotIn("em_dash", rules)
+        self.assertNotIn("dialogue_dash", rules)
+
+    def test_clean_chinese_is_not_flagged(self):
+        self.book.chapter("Chapter01", "他推开门，屋里没开灯。桌上放着一把钥匙。")
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("没有发现成片的模式", result.stdout)
+        self.assertNotIn("未覆盖", result.stdout)
+
+    def test_chinese_report_is_in_chinese(self):
+        self.book.chapter("Chapter01", ZH)
+        result = self.book.run("audit")
+        self.assertIn("文风审计：1 章", result.stdout)
+        self.assertIn("第 1 章", result.stdout)
+        self.assertIn("需修改", result.stdout)
+        self.assertIn("眼中闪过一丝", result.stdout)
+
+    def test_chinese_ignore_file_suppresses_a_rule(self):
+        self.book.chapter("Chapter01", ZH)
+        ignore = self.book.root / "book-memory-bank" / "Style" / "audit_ignore.txt"
+        ignore.write_text("structure.not-but\n", encoding="utf-8")
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        rules = {finding["rule"] for finding in data["chapters"][0]["findings"]}
+        self.assertNotIn("structure.not-but", rules)
+        self.assertIn("cliche.eye-flash", rules)
+
+    def test_chinese_reference_selects_a_chapter(self):
+        self.book.chapter("Chapter01", ZH)
+        self.book.chapter("Chapter03", ZH)
+        data = json.loads(self.book.run("audit", "--json", "第三章").stdout)
+        self.assertEqual([item["chapter"] for item in data["chapters"]], ["Chapter 3"])
+
+    def test_chinese_chapter_file_names_are_read_in_order(self):
+        for name in ("第二章", "第十章", "第一章 雪夜", "序章", "间章一", "尾声", "第二章_旧稿"):
+            self.book.chapter(name, ZH)
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual([item["chapter"] for item in data["chapters"]],
+                         ["Prologue", "Chapter 1", "Interlude 1", "Chapter 2", "Chapter 10", "Epilogue"])
+        self.assertEqual(data["chapters"][1]["display"], "第 1 章")
+
+    def test_mixed_english_and_chinese_names_share_one_sequence(self):
+        self.book.chapter("第一章", ZH)
+        self.book.chapter("Chapter02", ZH)
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual([item["chapter"] for item in data["chapters"]], ["Chapter 1", "Chapter 2"])
+
+    def test_duplicate_chinese_and_english_chapter_is_reported(self):
+        self.book.chapter("第一章", ZH)
+        self.book.chapter("Chapter01", ZH)
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Two files claim", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_unparsable_chinese_chapter_name_is_reported(self):
+        self.book.chapter("第零章", ZH)
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not recognised", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_unrecognised_ledger_is_not_called_agreeing(self):
+        self.book.chapter("Chapter01", ZH)
+        self.book.ledger("# 笔记\n\n## 随手记\n\n| 项目 | 内容 |\n|---|---|\n| 甲 | 乙 |\n")
+        result = self.book.run("continuity")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("nothing was checked", result.stdout)
+        self.assertNotIn("agrees", result.stdout)
+
+    def test_voice_learns_a_chinese_sample(self):
+        (self.book.root / "sample.md").write_text("他走进房间。" * 200, encoding="utf-8")
+        result = self.book.run("voice", "sample.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        baseline = json.loads((self.book.root / "book-memory-bank" / "Style" / "voice_baseline.json").read_text(encoding="utf-8"))
+        self.assertEqual(baseline["language"], "zh")
+        self.assertEqual(baseline["sample_words"], 1200)  # 1,000 Han characters and 200 full stops
+        self.assertIn("structure.not-but", baseline["rates"])  # 1,000 Han characters and 200 full stops
+
+    def test_short_chinese_sample_is_rejected(self):
+        (self.book.root / "tiny.md").write_text("他走进房间。" * 40, encoding="utf-8")
+        result = self.book.run("voice", "tiny.md")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("字", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
+ZH_LEDGER = """# 连续性账本
+
+## 人物
+
+| 姓名 | 别名 | 死于 | 备注 |
+|---|---|---|---|
+| 林黛玉 | 颦儿 | 第 2 章 | |
+| 明 | | 第 1 章 | |
+
+## 承诺
+
+| 承诺 | 关键词 | 埋于 | 兑于 | 备注 |
+|---|---|---|---|---|
+| 玉佩之谜 | 玉佩、旧信 | 第 3 章 | 第 1 章 | |
+
+## 秘密
+
+| 秘密 | 关键词 | 人物 | 得知于 |
+|---|---|---|---|
+| 身世之谜 | 玉佩 | 林黛玉 | 第 3 章 |
+
+## 事实
+
+| 对象 | 属性 | 值 | 自 |
+|---|---|---|---|
+| 林黛玉 | 发色 | 黑 | |
+| 林黛玉 | 发色 | 黑色 | 第 2 章 |
+"""
+
+
+class ChineseContinuityTests(Base):
+    def test_chinese_ledger_finds_contradictions(self):
+        self.book.ledger(ZH_LEDGER)
+        self.book.chapter("Chapter01", "林黛玉捧着一块玉佩，站在窗前。林黛玉有一头雪白的长发，眼神很亮。\n\n林戴玉走了进来。")
+        self.book.chapter("Chapter02", "林黛玉没有说话。")
+        self.book.chapter("Chapter03", "颦儿站在门口，明已经走远了。")
+        result = self.book.run("continuity")
+        self.assertEqual(result.returncode, 1)
+        out = result.stdout
+        for text in ("pays off in Chapter 1 before it is planted in Chapter 3",
+                     "林黛玉 appears after dying in Chapter 2",
+                     "linked to '身世之谜' before learning it in Chapter 3",
+                     "发色 should be 黑",
+                     "'林戴玉' 与账本人名 '林黛玉' 只差一个字",
+                     "'明' is a one-character name"):
+            self.assertIn(text, out, out)
+        self.assertNotIn("明 appears after dying", out)
+        # 黑 and 黑色 are the same colour, so that is not a contradiction
+        self.assertNotIn("both '黑' and '黑色'", out)
+
+    def test_chinese_ledger_with_nothing_to_report_is_quiet(self):
+        self.book.ledger("## 人物\n\n| 姓名 | 别名 | 死于 |\n|---|---|---|\n| 林黛玉 | | |\n")
+        self.book.chapter("Chapter01", "林黛玉走了进来。")
+        result = self.book.run("continuity")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("agrees", result.stdout)
+        self.assertNotIn("nothing was checked", result.stdout)
+
+    def test_chinese_heading_with_only_a_death_column_is_enough(self):
+        self.book.ledger("## 人物\n\n| 姓名 | 死于 |\n|---|---|\n| 林黛玉 | 第 1 章 |\n")
+        self.book.chapter("Chapter02", "林黛玉走了进来。")
+        result = self.book.run("continuity")
+        # 人物 is recognised, so the death is checked; 林黛玉 does appear after Chapter 1
+        self.assertIn("林黛玉 appears after dying in Chapter 1", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

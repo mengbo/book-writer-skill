@@ -141,3 +141,14 @@
 **Research needed**: [Any information you need to look up]
 
 **Items to track**: [Continuity elements to monitor]
+
+## Chapter Contract / 写作合同
+
+Fill these in before drafting. They are what the chapter is checked against afterwards. 起草前填好；审稿时逐条对照。
+
+- **Single main purpose / 唯一主要目的**: [The one thing this chapter must achieve]
+- **Opening state → closing state / 开始状态与结束状态**: [What changes]
+- **Must appear / 必须出现**: [Scenes, facts, clues, arguments]
+- **Must not appear yet / 禁止提前出现**: [Reveals and facts that wait for later chapters]
+- **Target length and done test / 目标长度与完成判据**: [e.g. 3,500 字; the reader can say what changed and why it matters]
+

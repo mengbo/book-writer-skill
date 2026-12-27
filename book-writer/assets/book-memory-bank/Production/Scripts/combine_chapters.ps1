@@ -1,4 +1,4 @@
-# Combine chapter files into Manuscript\COMBINED.md.
+﻿# Combine chapter files into Manuscript\COMBINED.md.
 #
 # Reading order: Prologue, Chapter 1..N (InterludeN follows ChapterN), Epilogue.
 # Names may use spaces, underscores, or hyphens: Chapter01.md, chapter-1.md,
@@ -33,24 +33,69 @@ function Stop-Build([string]$Message, [int]$Code = 1) {
     exit $Code
 }
 
+# Converts a Chinese numeral (一, 二十三, 一百零五) to an integer, or $null.
+function ConvertFrom-ChineseNumber([string]$Text) {
+    $digits = @{ '零' = 0; '〇' = 0; '一' = 1; '二' = 2; '两' = 2; '三' = 3; '四' = 4;
+                 '五' = 5; '六' = 6; '七' = 7; '八' = 8; '九' = 9 }
+    $units = @{ '十' = 10; '百' = 100; '千' = 1000; '万' = 10000 }
+    $total = 0; $section = 0; $number = 0; $lastDigit = $false
+    foreach ($char in $Text.ToCharArray()) {
+        $c = [string]$char
+        if ($digits.ContainsKey($c)) {
+            if ($lastDigit -and $number -ne 0) { return $null }
+            $number = $digits[$c]; $lastDigit = $true
+        } elseif ($units.ContainsKey($c)) {
+            $unit = $units[$c]
+            if ($unit -eq 10000) {
+                if ($number -eq 0) { $number = 1 }
+                $total += ($section + $number) * $unit; $section = 0; $number = 0
+            } else {
+                if ($number -eq 0) { $number = 1 }
+                $section += $number * $unit; $number = 0
+            }
+            $lastDigit = $false
+        } else {
+            return $null
+        }
+    }
+    return $total + $section + $number
+}
+
 # Returns section/number/order for a recognized name, 'retired' for an old
 # copy, and $null for a file that is not part of the book.
 function Get-ChapterKey([string]$Stem) {
     $name = $Stem.ToLowerInvariant()
+    $section = $null; $number = 0; $order = 0; $rest = $null
     if ($name -match '^prologue(.*)$') {
-        $section = 0; $number = 0; $order = 0; $rest = $Matches[1]
+        $section = 0; $rest = $Matches[1]
+    } elseif ($name -match '^(序章|序言|楔子|序)(.*)$') {
+        $section = 0; $rest = $Matches[2]
+    } elseif ($name -match '^epilogue(.*)$') {
+        $section = 2; $rest = $Matches[1]
+    } elseif ($name -match '^(尾声|后记|终章|尾章|结局)(.*)$') {
+        $section = 2; $rest = $Matches[2]
     } elseif ($name -match '^chapter[\s_.-]*(\d+)(.*)$') {
-        $section = 1; $number = [int]$Matches[1]; $order = 0; $rest = $Matches[2]
+        $section = 1; $number = [int]$Matches[1]; $rest = $Matches[2]
+    } elseif ($name -match '^第\s*(\d+)\s*[章回](.*)$') {
+        $section = 1; $number = [int]$Matches[1]; $rest = $Matches[2]
+    } elseif ($name -match '^第([零〇一二两三四五六七八九十百千万]+)[章回](.*)$') {
+        $parsed = ConvertFrom-ChineseNumber $Matches[1]
+        if ($null -eq $parsed -or $parsed -eq 0) { return $null }
+        $section = 1; $number = $parsed; $rest = $Matches[2]
     } elseif ($name -match '^interlude[\s_.-]*(\d+)(.*)$') {
         $section = 1; $number = [int]$Matches[1]; $order = 1; $rest = $Matches[2]
-    } elseif ($name -match '^epilogue(.*)$') {
-        $section = 2; $number = 0; $order = 0; $rest = $Matches[1]
+    } elseif ($name -match '^(间章|幕间|插章)[\s_.-]*(\d+)(.*)$') {
+        $section = 1; $number = [int]$Matches[2]; $order = 1; $rest = $Matches[3]
+    } elseif ($name -match '^(间章|幕间|插章)[\s_.-]*([零〇一二两三四五六七八九十百千万]+)(.*)$') {
+        $parsed = ConvertFrom-ChineseNumber $Matches[2]
+        if ($null -eq $parsed -or $parsed -eq 0) { return $null }
+        $section = 1; $number = $parsed; $order = 1; $rest = $Matches[3]
     } else {
         return $null
     }
 
-    $rest = ($rest -replace '[()]', ' ') -replace '^[\s_.-]+', '' -replace '[\s_.-]+$', ''
-    if ($rest -match '^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*)([\s_.-]*\d+)?$') {
+    $rest = ($rest -replace '[()]', ' ') -replace '^[\s_.　·-]+', '' -replace '[\s_.　·-]+$', ''
+    if ($rest -match '^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*|旧稿|旧版|草稿|备份|副本|存档|归档|废弃)([\s_.-]*\d+)?$') {
         return 'retired'
     }
     return [pscustomobject]@{ Section = $section; Number = $number; Order = $order }

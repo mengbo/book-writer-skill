@@ -104,6 +104,28 @@ run_combine_suite() {
     "${combine[@]}" >/dev/null 2>&1
     check "unicode preserved" "$(cat Manuscript/COMBINED.md)" "$(printf 'Caf\xc3\xa9 \xe2\x80\x94 na\xc3\xafve')"
     check "no byte order mark" "$(head -c 3 Manuscript/COMBINED.md | od -An -tx1 | tr -d ' ')" "436166"
+
+    new_book "$label-chinese"
+    write "第二章" "BODY-two\n"; write "第十章 雪夜" "BODY-ten\n"; write "第一章 雪夜" "BODY-one\n"; write "第十二章" "BODY-twelve\n"
+    "${combine[@]}" >/dev/null 2>&1
+    check "chinese chapter names sort by number" "$(bodies)" "one two ten twelve"
+
+    new_book "$label-chinese-parts"
+    write "序章" "BODY-prologue\n"; write "章节一" "BODY-skip\n"; write "第一章" "BODY-one\n"
+    write "间章二" "BODY-interlude\n"; write "第二章" "BODY-two\n"; write "尾声" "BODY-epilogue\n"
+    write "第一章_旧稿" "BODY-old\n"; write "第二章_草稿" "BODY-draft\n"
+    output="$("${combine[@]}" 2>&1)"
+    check "chinese parts and old copies" "$(bodies)" "prologue one two interlude epilogue"
+
+    new_book "$label-chinese-dup"
+    write "第一章" "BODY-a\n"; write "Chapter01" "BODY-b\n"
+    "${combine[@]}" >/dev/null 2>&1
+    check "chinese and english duplicate stops" "$?" "1"
+
+    new_book "$label-chinese-gap"
+    write "第一章" "x\n"; write "第四章" "x\n"
+    output="$("${combine[@]}" 2>&1)"
+    case "$output" in *"missing: 2-3"*) pass "chinese gap is reported" ;; *) fail "chinese gap is reported" ;; esac
 }
 
 run_combine_suite bash --strict bash book-memory-bank/Production/Scripts/combine_chapters.sh
