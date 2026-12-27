@@ -8,11 +8,15 @@ on:
 jobs:
   checks:
     name: Checks (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.12"]
+        include:
+          - os: ubuntu-22.04
+            python-version: "3.8"
+          - os: ubuntu-latest
+            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,4 +46,14 @@ jobs:
           sudo install typst-x86_64-unknown-linux-musl/typst /usr/local/bin/typst
           typst --version
       - name: Unit tests with the export tools present
-        run: python -m unittest discover -s tests -q
+        run: |
+          set +e
+          python -m unittest discover -s tests -v > /tmp/tests.log 2>&1
+          code=$?
+          cat /tmp/tests.log
+          if [ $code -ne 0 ]; then
+            grep -E "^(FAIL|ERROR):" /tmp/tests.log | while IFS= read -r line; do
+              echo "::error title=Test failed::${line}"
+            done
+          fi
+          exit $code

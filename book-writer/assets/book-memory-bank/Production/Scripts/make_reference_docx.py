@@ -43,7 +43,7 @@ def set_paragraph_style(xml, style_id, ppr):
     pattern = re.compile(r'<w:style [^>]*w:styleId="%s".*?</w:style>' % style_id, re.S)
     match = pattern.search(xml)
     if not match:
-        raise SystemExit(f"style {style_id} not found in the Pandoc template")
+        return xml
     block = match.group(0)
     if "<w:pPr>" in block:
         block = re.sub(r"<w:pPr>.*?</w:pPr>", ppr, block, flags=re.S)
@@ -52,19 +52,32 @@ def set_paragraph_style(xml, style_id, ppr):
     return xml[:match.start()] + block + xml[match.end():]
 
 
+def edit_style(xml, style_id, editor):
+    pattern = re.compile(r'<w:style [^>]*w:styleId="%s".*?</w:style>' % style_id, re.S)
+    return pattern.sub(lambda match: editor(match.group(0)), xml)
+
+
+def _centre_heading(block):
+    block = re.sub(r'<w:jc [^>]*/>', "", block)
+    if "<w:jc " in block:
+        return block
+    if "<w:outlineLvl" in block:
+        return block.replace("<w:outlineLvl", '<w:jc w:val="center" /><w:outlineLvl', 1)
+    return block.replace("</w:pPr>", '<w:jc w:val="center" /></w:pPr>', 1)
+
+
+def _blacken(block):
+    return re.sub(r"<w:color[^>]*/>", '<w:color w:val="000000" />', block)
+
+
 def patch_styles(xml):
     xml = xml.replace('<w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA" />',
                       '<w:lang w:val="zh-CN" w:eastAsia="zh-CN" w:bidi="ar-SA" />')
     for style_id in ("BodyText", "Compact"):
         xml = set_paragraph_style(xml, style_id, PARAGRAPH_PPR)
-    heading_pattern = re.compile(r'<w:style [^>]*w:styleId="Heading1".*?</w:style>', re.S)
-    match = heading_pattern.search(xml)
-    if match:
-        block = match.group(0)
-        block = re.sub(r'<w:jc [^>]*/>', "", block)
-        block = block.replace("<w:outlineLvl", '<w:jc w:val="center" /><w:outlineLvl', 1)
-        xml = xml[:match.start()] + block + xml[match.end():]
-    xml = re.sub(r'<w:color w:val="0F4761"[^>]*/>', '<w:color w:val="000000" />', xml)
+    xml = edit_style(xml, "Heading1", _centre_heading)
+    for level in range(1, 10):
+        xml = edit_style(xml, "Heading%d" % level, _blacken)
     return xml
 
 

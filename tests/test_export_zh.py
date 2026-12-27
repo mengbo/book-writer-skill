@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests the Chinese export path: trim presets, soft-break filter, Word template, e2e export."""
 
+import re
 import shutil
 import subprocess
 import sys
@@ -88,8 +89,9 @@ class ChineseExportTests(unittest.TestCase):
             document = archive.read("word/document.xml").decode("utf-8")
             theme = archive.read("word/theme/theme1.xml").decode("utf-8")
             styles = archive.read("word/styles.xml").decode("utf-8")
-        self.assertIn("他走进房间。她看着他", document)
-        self.assertNotIn("房间。 她", document)
+        plain = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", document))
+        self.assertIn("他走进房间。她看着他", plain)
+        self.assertNotIn("房间。 她", plain)
         self.assertIn('<a:ea typeface="宋体"/>', theme)
         self.assertIn('w:firstLineChars="200"', styles)
         with zipfile.ZipFile(manuscript / "BOOK_DRAFT.epub") as archive:
