@@ -24,7 +24,7 @@ npx skills add https://github.com/mengbo/book-writer-skill --skill book-writer
 npx skills update book-writer
 ```
 
-运行环境：Python 3.8+（只用标准库）、[Pandoc](https://pandoc.org/installing.html)。导出印刷 PDF 还需要 [Typst](https://typst.app/open-source/) 与一款中文字体（Noto Serif CJK SC、思源宋体、Songti SC 或 SimSun 任一）。在工作目录运行：
+运行环境：Python 3（只用标准库；在本机当前 Python 版本上验证）、[Pandoc](https://pandoc.org/installing.html)。导出印刷 PDF 还需要 [Typst](https://typst.app/open-source/) 与一款中文字体（Noto Serif CJK SC、思源宋体、Songti SC 或 SimSun 任一）。在工作目录运行：
 
 ```bash
 python3 book-memory-bank/Production/Scripts/book.py doctor
