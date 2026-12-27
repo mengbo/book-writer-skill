@@ -317,8 +317,30 @@ class ChineseTests(Base):
         data = json.loads(self.book.run("audit", "--json", "第三章").stdout)
         self.assertEqual([item["chapter"] for item in data["chapters"]], ["Chapter 3"])
 
-    def test_chinese_chapter_file_name_is_reported(self):
-        self.book.chapter("第三章", ZH)
+    def test_chinese_chapter_file_names_are_read_in_order(self):
+        for name in ("第二章", "第十章", "第一章 雪夜", "序章", "间章一", "尾声", "第二章_旧稿"):
+            self.book.chapter(name, ZH)
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual([item["chapter"] for item in data["chapters"]],
+                         ["Prologue", "Chapter 1", "Interlude 1", "Chapter 2", "Chapter 10", "Epilogue"])
+        self.assertEqual(data["chapters"][1]["display"], "第 1 章")
+
+    def test_mixed_english_and_chinese_names_share_one_sequence(self):
+        self.book.chapter("第一章", ZH)
+        self.book.chapter("Chapter02", ZH)
+        data = json.loads(self.book.run("audit", "--json").stdout)
+        self.assertEqual([item["chapter"] for item in data["chapters"]], ["Chapter 1", "Chapter 2"])
+
+    def test_duplicate_chinese_and_english_chapter_is_reported(self):
+        self.book.chapter("第一章", ZH)
+        self.book.chapter("Chapter01", ZH)
+        result = self.book.run("audit")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Two files claim", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_unparsable_chinese_chapter_name_is_reported(self):
+        self.book.chapter("第零章", ZH)
         result = self.book.run("audit")
         self.assertEqual(result.returncode, 1)
         self.assertIn("not recognised", result.stderr)

@@ -78,6 +78,22 @@ class WorkflowCliTests(unittest.TestCase):
         self.assertIn("缺少核心文件", result.stdout)
         self.assertIn("decisions.md", result.stdout)
 
+    def test_chinese_chapter_names_find_outline_and_summary(self):
+        for name in ("Chapter01.md", "Chapter02.md"):
+            (self.root / "Chapters" / name).unlink(missing_ok=True)
+        (self.root / "Chapters" / "第一章 雪夜.md").write_text("# 第一章\n\n他推开门。\n", encoding="utf-8")
+        (self.root / "Chapters" / "第二章 信.md").write_text("# 第二章\n\n她读信。\n", encoding="utf-8")
+        (self.root / "Outlines" / "Chapter_Outlines" / "第一章 雪夜_Outline.md").write_text("# 第一章大纲\n", encoding="utf-8")
+        (self.root / "Outlines" / "Chapter_Outlines" / "Chapter02_Outline.md").write_text("# 第二章大纲\n", encoding="utf-8")
+        (self.root / "Summaries" / "chapter-001.md").write_text("# 第一章摘要\n\n他推开门。\n", encoding="utf-8")
+        (self.root / "Summaries" / "chapter-002.md").write_text("# 第二章摘要\n\n她读信。\n", encoding="utf-8")
+        status = self.run_book("status", "--strict")
+        self.assertEqual(status.returncode, 0, status.stdout)
+        pack = self.run_book("context", "第二章", "--budget", "8000")
+        self.assertEqual(pack.returncode, 0, pack.stderr)
+        self.assertIn("第二章 信.md", pack.stdout)
+        self.assertIn("前章摘要 001", pack.stdout)
+
     def test_context_pack_has_outline_and_integrity_report(self):
         self.finish_chapter_two()
         result = self.run_book("context", "2", "--budget", "8000")

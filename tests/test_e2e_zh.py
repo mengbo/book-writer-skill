@@ -75,9 +75,11 @@ class ChineseBookSmokeTest(unittest.TestCase):
         text = text.replace("[Language code for the ebook, such as en, en-GB, hi, or fr]", "zh-CN")
         brief.write_text(text, encoding="utf-8")
         (self.root / "book-memory-bank" / "Core" / "continuity_ledger.md").write_text(LEDGER, encoding="utf-8")
-        for number, body in enumerate((CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE), 1):
-            (self.root / "Chapters" / f"Chapter0{number}.md").write_text(body, encoding="utf-8")
-            (self.root / "Outlines" / "Chapter_Outlines" / f"Chapter0{number}_Outline.md").write_text(
+        names = ("第一章 雪夜", "第二章 信", "第三章 远去")
+        outlines = ("第一章 雪夜_Outline.md", "Chapter02_Outline.md", "第三章 远去_Outline.md")
+        for number, (name, body, outline) in enumerate(zip(names, (CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE), outlines), 1):
+            (self.root / "Chapters" / f"{name}.md").write_text(body, encoding="utf-8")
+            (self.root / "Outlines" / "Chapter_Outlines" / outline).write_text(
                 f"# 第 {number} 章大纲\n\n要点。\n", encoding="utf-8")
             (self.root / "Summaries" / f"chapter-{number:03d}.md").write_text(
                 f"# 第 {number} 章摘要\n\n发生了什么。\n", encoding="utf-8")

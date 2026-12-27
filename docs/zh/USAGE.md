@@ -22,7 +22,11 @@ python3 book-memory-bank/Production/Scripts/book.py doctor
 - 中文书稿用 `assets/book-memory-bank/Core/Templates/continuity_ledger_zh.md` 作为账本模板
 - 最后生成本书自己的 `README.md`
 
-**章节文件名用 ASCII**：`Chapter01.md`、`Prologue.md`、`Interlude01.md`、`Epilogue.md`。写成 `第三章.md` 时脚本会**明确报错**并提示改名，不会静默丢稿。正文、大纲、账本内容用什么语言都可以。
+**章节文件名中英文都行**：英文 `Chapter01.md`、`Prologue.md`、`Interlude01.md`、`Epilogue.md`；中文 `第一章.md`、`第一章 雪夜.md`、`第01章.md`、`序章.md` / `楔子.md`、`间章01.md` / `间章一.md`、`尾声.md` / `后记.md`。两种风格可以混用但**建议全书统一**；同一章号同时出现（如 `第一章.md` 与 `Chapter01.md`）会报错。旧稿后缀（`_旧稿`、`_草稿`、`_备份`、`_副本` 等，英文 `_old` 等）自动跳过。
+
+    - 大纲：`Outlines/Chapter_Outlines/<章节主名>_Outline.md`（如 `第一章 雪夜_Outline.md`），也认规范名 `Chapter01_Outline.md`。
+    - 摘要：统一用规范名 `Summaries/chapter-001.md`（`prologue.md`、`interlude-001.md`、`epilogue.md`）。
+    - 无法识别的章节名（如 `第零章.md`）会**明确报错**并提示写法，不会静默丢稿。正文、大纲、账本内容用什么语言都可以。
 
 ## 3. 日常写作循环
 
@@ -141,7 +145,7 @@ python3 book-memory-bank/Production/Scripts/book.py export docx
 
 | 现象 | 处理 |
 |---|---|
-| `These chapter file names are not recognised: 第三章.md` | 把章节文件改名为 `Chapter03.md`；正文里仍可写"第三章" |
+| `These chapter file names are not recognised: …` | 文件名不是可识别的章节名（如 `第零章.md`、没有章号）；改成 `第一章.md`、`第一章 雪夜.md`、`Chapter01.md`、`序章.md`、`间章01.md` 或 `尾声.md` |
 | `PDF export for a Chinese book needs a Chinese font…` | 装 Noto Serif CJK SC（Ubuntu `sudo apt install fonts-noto-cjk`；macOS `brew install --cask font-noto-serif-cjk-sc`），或确认系统有 Songti SC / SimSun |
 | 中文审计说"未覆盖" | 该章被判定为日文 / 韩文等暂未覆盖的语言；或章节内容太短无法判定。检查文字语言 |
 | 审计误报 | 先看上下文；确属作者风格就把规则 id 写进 `audit_ignore.txt`；或用 `voice` 学基线 |
@@ -152,7 +156,7 @@ python3 book-memory-bank/Production/Scripts/book.py export docx
 
 ```text
 你的书/
-├── Chapters/                  正文（ASCII 文件名）
+├── Chapters/                  正文（第一章.md 或 Chapter01.md）
 ├── Outlines/                  总纲与章节大纲
 ├── Research/                  资料、研究标记、审计与连续性报告
 ├── Revisions/YYYY-MM-DD_HHMMSS/  改稿前快照

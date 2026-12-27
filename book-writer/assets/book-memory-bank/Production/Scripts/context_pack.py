@@ -67,13 +67,53 @@ def safe_project_file(project, relative):
     return candidate
 
 
+_NUMERAL = "零〇一二两三四五六七八九十百千万"
+
+
+def stem_key(stem):
+    """(section, number, order) for a chapter file stem, English or Chinese; None otherwise."""
+    name = stem.strip().lower()
+    if name.startswith("prologue") or re.match(r"^(?:序章|序言|楔子|序)", name):
+        return (0, 0, 0)
+    if name.startswith("epilogue") or re.match(r"^(?:尾声|后记|终章|尾章|结局)", name):
+        return (2, 0, 0)
+    for pattern in (r"^chapter[\s_.-]*(\d+)", r"^第\s*(\d+)\s*[章回]"):
+        match = re.match(pattern, name)
+        if match:
+            return (1, int(match.group(1)), 0)
+    match = re.match("^第([" + _NUMERAL + "]+)[章回]", name)
+    if match:
+        number = textstats.chinese_number(match.group(1))
+        if number:
+            return (1, number, 0)
+    for pattern in (r"^interlude[\s_.-]*(\d+)", r"^(?:间章|幕间|插章)[\s_.-]*(\d+)"):
+        match = re.match(pattern, name)
+        if match:
+            return (1, int(match.group(1)), 1)
+    match = re.match("^(?:间章|幕间|插章)[\\s_.-]*([" + _NUMERAL + "]+)", name)
+    if match:
+        number = textstats.chinese_number(match.group(1))
+        if number:
+            return (1, number, 1)
+    return None
+
+
+def _canonical_stem(key):
+    section, number, order = key
+    if section == 0:
+        return "Prologue"
+    if section == 2:
+        return "Epilogue"
+    return "Interlude%02d" % number if order else "Chapter%02d" % number
+
+
 def find_chapter(project, request):
     chapters = sorted((project / "Chapters").glob("*.md")) if (project / "Chapters").is_dir() else []
     text = str(request).strip()
-    if text.isdigit():
+    target = (1, int(text), 0) if text.isdigit() else stem_key(text)
+    if target:
         for path in chapters:
-            match = re.match(r"^(?:chapter|ch)[\s_.-]*0*(\d+)$", path.stem.lower())
-            if match and int(match.group(1)) == int(text):
+            if stem_key(path.stem) == target:
                 return path
     for path in chapters:
         if path.stem.lower() == text.lower():
@@ -85,13 +125,27 @@ def find_chapter(project, request):
 
 
 def summary_name(chapter_path):
-    stem = chapter_path.stem.lower()
-    match = re.match(r"^chapter[\s_.-]*0*(\d+)$", stem)
-    return f"chapter-{int(match.group(1)):03d}.md" if match else f"{stem}.md"
+    key = stem_key(chapter_path.stem)
+    if key is None:
+        return chapter_path.stem.lower() + ".md"
+    section, number, order = key
+    if section == 0:
+        return "prologue.md"
+    if section == 2:
+        return "epilogue.md"
+    return "interlude-%03d.md" % number if order else "chapter-%03d.md" % number
 
 
 def outline_path(project, chapter_path):
-    return project / "Outlines" / "Chapter_Outlines" / f"{chapter_path.stem}_Outline.md"
+    folder = project / "Outlines" / "Chapter_Outlines"
+    candidates = [folder / (chapter_path.stem + "_Outline.md")]
+    key = stem_key(chapter_path.stem)
+    if key is not None:
+        candidates.append(folder / (_canonical_stem(key) + "_Outline.md"))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
 
 def build_pack(project, chapter_request, budget=DEFAULT_BUDGET, previous=2, includes=(), include_draft=False):
@@ -178,5 +232,5 @@ def build_pack(project, chapter_request, budget=DEFAULT_BUDGET, previous=2, incl
 
 
 def _chapter_number(chapter):
-    match = re.match(r"^chapter[\s_.-]*0*(\d+)$", chapter.stem.lower())
-    return int(match.group(1)) if match else 0
+    key = stem_key(chapter.stem)
+    return key[1] if key and key[0] == 1 and not key[2] else 0

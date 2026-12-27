@@ -37,27 +37,69 @@ info() { echo "$1"; }
 warn() { echo "Warning: $1" >&2; }
 die() { echo "Error: $1" >&2; exit 1; }
 
+# Prints the Arabic value of a Chinese numeral (一, 二十三, 一百零五), or fails.
+cn_num() {
+    local text tokens token total=0 section=0 number=0 unit last_digit=0
+    text="$(printf '%s' "$1" | sed \
+        -e 's/零/ 0 /g' -e 's/〇/ 0 /g' -e 's/一/ 1 /g' -e 's/二/ 2 /g' -e 's/两/ 2 /g' \
+        -e 's/三/ 3 /g' -e 's/四/ 4 /g' -e 's/五/ 5 /g' -e 's/六/ 6 /g' -e 's/七/ 7 /g' \
+        -e 's/八/ 8 /g' -e 's/九/ 9 /g' -e 's/十/ U10 /g' -e 's/百/ U100 /g' \
+        -e 's/千/ U1000 /g' -e 's/万/ U10000 /g')"
+    for token in $text; do
+        case "$token" in
+            0|1|2|3|4|5|6|7|8|9)
+                if [ "$last_digit" = 1 ] && [ "$number" != 0 ]; then return 1; fi
+                number=$((token)); last_digit=1 ;;
+            U10|U100|U1000)
+                unit="${token#U}"
+                if [ "$number" -eq 0 ]; then number=1; fi
+                section=$((section + number * unit)); number=0; last_digit=0 ;;
+            U10000)
+                if [ "$number" -eq 0 ]; then number=1; fi
+                total=$((total + (section + number) * 10000)); section=0; number=0; last_digit=0 ;;
+            *) return 1 ;;
+        esac
+    done
+    printf '%s' $((total + section + number))
+}
+
 # Prints "section number order" for a recognized name, "retired" for an old
 # copy, and nothing for a file that is not part of the book.
 classify() {
-    local stem rest section number order
+    local stem rest section number order cn
     stem="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
     if [[ "$stem" =~ ^prologue(.*)$ ]]; then
         section=0; number=0; order=0; rest="${BASH_REMATCH[1]}"
-    elif [[ "$stem" =~ ^chapter[[:space:]_.-]*([0-9]+)(.*)$ ]]; then
-        section=1; number=$((10#${BASH_REMATCH[1]})); order=0; rest="${BASH_REMATCH[2]}"
-    elif [[ "$stem" =~ ^interlude[[:space:]_.-]*([0-9]+)(.*)$ ]]; then
-        section=1; number=$((10#${BASH_REMATCH[1]})); order=1; rest="${BASH_REMATCH[2]}"
+    elif [[ "$stem" =~ ^(序章|序言|楔子|序)(.*)$ ]]; then
+        section=0; number=0; order=0; rest="${BASH_REMATCH[2]}"
     elif [[ "$stem" =~ ^epilogue(.*)$ ]]; then
         section=2; number=0; order=0; rest="${BASH_REMATCH[1]}"
+    elif [[ "$stem" =~ ^(尾声|后记|终章|尾章|结局)(.*)$ ]]; then
+        section=2; number=0; order=0; rest="${BASH_REMATCH[2]}"
+    elif [[ "$stem" =~ ^chapter[[:space:]_.-]*([0-9]+)(.*)$ ]]; then
+        section=1; number=$((10#${BASH_REMATCH[1]})); order=0; rest="${BASH_REMATCH[2]}"
+    elif [[ "$stem" =~ ^第[[:space:]]*([0-9]+)[[:space:]]*(章|回)(.*)$ ]]; then
+        section=1; number=$((10#${BASH_REMATCH[1]})); order=0; rest="${BASH_REMATCH[3]}"
+    elif [[ "$stem" =~ ^第([零〇一二两三四五六七八九十百千万]+)(章|回)(.*)$ ]]; then
+        cn="$(cn_num "${BASH_REMATCH[1]}")" || return 0
+        [ -n "$cn" ] && [ "$cn" -gt 0 ] || return 0
+        section=1; number=$cn; order=0; rest="${BASH_REMATCH[3]}"
+    elif [[ "$stem" =~ ^interlude[[:space:]_.-]*([0-9]+)(.*)$ ]]; then
+        section=1; number=$((10#${BASH_REMATCH[1]})); order=1; rest="${BASH_REMATCH[2]}"
+    elif [[ "$stem" =~ ^(间章|幕间|插章)[[:space:]_.-]*([0-9]+)(.*)$ ]]; then
+        section=1; number=$((10#${BASH_REMATCH[2]})); order=1; rest="${BASH_REMATCH[3]}"
+    elif [[ "$stem" =~ ^(间章|幕间|插章)[[:space:]_.-]*([零〇一二两三四五六七八九十百千万]+)(.*)$ ]]; then
+        cn="$(cn_num "${BASH_REMATCH[2]}")" || return 0
+        [ -n "$cn" ] && [ "$cn" -gt 0 ] || return 0
+        section=1; number=$cn; order=1; rest="${BASH_REMATCH[3]}"
     else
         return 0
     fi
 
     rest="${rest//[()]/ }"
-    while [[ "$rest" =~ ^[[:space:]_.-](.*)$ ]]; do rest="${BASH_REMATCH[1]}"; done
-    while [[ "$rest" =~ ^(.*)[[:space:]_.-]$ ]]; do rest="${BASH_REMATCH[1]}"; done
-    if [[ "$rest" =~ ^(old|draft|backup|bak|copy|wip|archive|prev|previous|v[0-9]+|rev[0-9]*)([[:space:]_.-]*[0-9]+)?$ ]]; then
+    while [[ "$rest" =~ ^[[:space:]_.　·-](.*)$ ]]; do rest="${BASH_REMATCH[1]}"; done
+    while [[ "$rest" =~ ^(.*)[[:space:]_.　·-]$ ]]; do rest="${BASH_REMATCH[1]}"; done
+    if [[ "$rest" =~ ^(old|draft|backup|bak|copy|wip|archive|prev|previous|v[0-9]+|rev[0-9]*|旧稿|旧版|草稿|备份|副本|存档|归档|废弃)([[:space:]_.-]*[0-9]+)?$ ]]; then
         echo "retired"
     else
         echo "$section $number $order"

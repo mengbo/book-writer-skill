@@ -134,6 +134,7 @@ printf '他走进房间。\n她看着他，没有说话。\n' | pandoc -f markdo
 | D24 | **导出必须打印 typst / pandoc 的警告**；`doctor` 用 `typst fonts` 核对中文字体 | 实测：字体族不存在时 typst 只给 warning 且退出码为 0，而 `build_pdf` 成功时丢弃 stderr | 见 6.5 |
 | D25 | **不引入云端 CI**：不保留 GitHub Actions，测试只在本机运行 | CI 不属于汉化必需项，云端环境差异反而拖慢交付；作者明确要求去掉 | 工作流文件已删除 |
 | D26 | **不把 Python 3.8 兼容作为验收项**：用本机当前 Python（3.15）测试即可；已有代码仍避免 3.9+ 专有语法，但不专门验证 | 作者明确表示无需考虑 3.8 兼容 | 取代 D13 的验证要求；`AGENTS.md` 与中文 README 已同步 |
+| D27 | **支持中文章节文件名**（`第一章.md`、`第一章 雪夜.md`、`第01章.md`、`序章.md`/`楔子.md`、`间章01.md`/`间章一.md`、`尾声.md`/`后记.md`），英文名继续支持；内部归一化为 `(section, number, order)`；旧稿后缀中英文都跳过；重复章号（中英混用）报错 | 中文作者天然会写 `第一章.md`；已有 `chinese_number`、`chapter_key` 归一化显示与引用。取代 D6/D17 的仅 ASCII 约定 | 三处解析器同步改（`book.py`、`combine_chapters.sh`、`combine_chapters.ps1`）；`.ps1` 因含中文改存 UTF-8 BOM；大纲/摘要/`context` 按章节键归一化；`tests/test_scripts.sh` 与单测覆盖 |
 | D22 | **语料构成**：人写用公有领域中文作品（作者逝世满 50 年），AI 腔样章由 LLM 生成；放 `tests/corpus/zh/`，附来源与许可说明 | 干净、可复现、可再分发 | 阈值视为暂定，随语料扩大而更新 |
 
 ---
@@ -177,7 +178,7 @@ book-writer/
 
 预估合计：阶段 0–5 约 8–12 人日；阶段 6（write-book 移植）另计 3–4 人日，可并行。
 
-**进度（2026-12-27）**：阶段 0 已完成（typst / pandoc 实测见 2.1，语料已入库）；阶段 1 已完成（`textstats` + 语言层 + 诚实提示 + 中文引用与文件名保护）；阶段 2 已完成（`ledger.py`：中文账本别名、子串匹配、短名保护、中文颜色词与属性词、三字以上人名错字候选、中文账本模板）。阶段 3 已完成（`rules_zh.py`：79 条规则、正反例自测、按语料校准的默认限额与 `webnovel` 档、中文报告、节奏三项、跨章重复短语与中文默认人名；校准报告见 `docs/zh/calibration.md`）。阶段 4 已完成（`trade-zh.typ` 中文排版模板、`--trim` 毫米开本与预设、`make_reference_docx.py` 与 `reference-zh.docx`、`epub-zh.css`、`cjk_softbreak.lua` 软换行过滤器、中文字体检测与 typst 警告输出）。阶段 5 已完成（`zh_lint.py` 与 `proofread` 命令、四份中文参考文档、英文参考文档的中文增补节、中文 README 与使用指南）。阶段 6 已完成（`context_pack.py` 与 `context` 命令、`status` 项目体检、摘要模板、决策表、研究账本模板、五层修订协议与章节合同；`world_and_characters.md` 不可截断；write-book 的 Apache-2.0 许可与改动声明已登记）。阶段 7：端到端中文样书冒烟测试已加（`tests/test_e2e_zh.py`），推送与上游化见文末。
+**进度（2026-12-27）**：阶段 0 已完成（typst / pandoc 实测见 2.1，语料已入库）；阶段 1 已完成（`textstats` + 语言层 + 诚实提示 + 中文引用与文件名保护）；阶段 2 已完成（`ledger.py`：中文账本别名、子串匹配、短名保护、中文颜色词与属性词、三字以上人名错字候选、中文账本模板）。阶段 3 已完成（`rules_zh.py`：79 条规则、正反例自测、按语料校准的默认限额与 `webnovel` 档、中文报告、节奏三项、跨章重复短语与中文默认人名；校准报告见 `docs/zh/calibration.md`）。阶段 4 已完成（`trade-zh.typ` 中文排版模板、`--trim` 毫米开本与预设、`make_reference_docx.py` 与 `reference-zh.docx`、`epub-zh.css`、`cjk_softbreak.lua` 软换行过滤器、中文字体检测与 typst 警告输出）。阶段 5 已完成（`zh_lint.py` 与 `proofread` 命令、四份中文参考文档、英文参考文档的中文增补节、中文 README 与使用指南）。阶段 6 已完成（`context_pack.py` 与 `context` 命令、`status` 项目体检、摘要模板、决策表、研究账本模板、五层修订协议与章节合同；`world_and_characters.md` 不可截断；write-book 的 Apache-2.0 许可与改动声明已登记）。阶段 7：端到端中文样书冒烟测试已加（`tests/test_e2e_zh.py`，章节文件用中文命名），推送与上游化见文末。中文章节文件名支持见 D27。
 
 | 阶段 | 目标 | 关键产出 | 验收 | 依赖 |
 |---|---|---|---|---|
@@ -565,3 +566,4 @@ book-writer/
 | 2026-12-27 | v0.8 | 阶段 6 完成（write-book 移植：上下文包、项目体检、摘要/决策/研究账本模板、五层修订协议）；新增端到端冒烟测试；115 项测试全绿 |
 | 2026-12-27 | v0.9 | 按作者要求移除 GitHub Actions 配置（决定 D25）；测试只在本机运行 |
 | 2026-12-27 | v0.10 | 按作者要求：不改动上游的 Windows 脚本支持，不把 Python 3.8 兼容作为验收项（D26）；Typst 装回本机用于本地 PDF 测试 |
+| 2026-12-27 | v0.11 | 支持中文章节文件名（D27）：三处解析器同步、旧稿与重复检测、大纲/摘要/上下文归一化、bash + PowerShell 测试覆盖 |

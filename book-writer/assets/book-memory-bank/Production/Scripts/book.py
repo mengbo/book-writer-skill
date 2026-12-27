@@ -71,11 +71,21 @@ WORD = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
 
 # ---------------------------------------------------------------- Chapters
 
-RETIRED = re.compile(r"^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*)([\s_.-]*\d+)?$")
-# Chinese chapter names are not recognised. They are reported instead of skipped.
+RETIRED = re.compile(
+    r"^(old|draft|backup|bak|copy|wip|archive|prev|previous|v\d+|rev\d*"
+    r"|旧稿|旧版|草稿|备份|副本|存档|归档|废弃)([\s_.-]*\d+)?$"
+)
+CHINESE_NUMERAL = "零〇一二两三四五六七八九十百千万"
+# A Chinese-looking chapter name that still does not parse is reported, never skipped.
 CJK_CHAPTER = re.compile(
     "^(?:第[零〇一二两三四五六七八九十百千万\\d]+[章回节]|序章|序言|楔子|尾声|后记|终章|间章|幕间|插章)"
 )
+PROLOGUE_PATTERNS = (r"^prologue(.*)$", r"^(?:序章|序言|楔子|序)(.*)$")
+EPILOGUE_PATTERNS = (r"^epilogue(.*)$", r"^(?:尾声|后记|终章|尾章|结局)(.*)$")
+CHAPTER_PATTERNS = (r"^chapter[\s_.-]*(\d+)(.*)$", r"^第\s*(\d+)\s*[章回](.*)$")
+CHAPTER_CN_PATTERN = "^第([" + CHINESE_NUMERAL + "]+)[章回](.*)$"
+INTERLUDE_PATTERNS = (r"^interlude[\s_.-]*(\d+)(.*)$", r"^(?:间章|幕间|插章)[\s_.-]*(\d+)(.*)$")
+INTERLUDE_CN_PATTERN = "^(?:间章|幕间|插章)[\\s_.-]*([" + CHINESE_NUMERAL + "]+)(.*)$"
 NONE_REFERENCES = {"-", "—", "–", "none", "n/a", "tbd", "open", "无", "未", "待定", "未定", "暂无"}
 
 
@@ -85,24 +95,59 @@ class BookError(Exception):
 
 def chapter_key(stem):
     name = stem.lower()
-    match = re.match(r"^prologue(.*)$", name)
-    if match:
-        key, rest = (0, 0, 0), match.group(1)
-    else:
-        match = re.match(r"^chapter[\s_.-]*(\d+)(.*)$", name)
+    key, rest = None, None
+    for pattern in PROLOGUE_PATTERNS:
+        match = re.match(pattern, name)
         if match:
-            key, rest = (1, int(match.group(1)), 0), match.group(2)
-        else:
-            match = re.match(r"^interlude[\s_.-]*(\d+)(.*)$", name)
+            key, rest = (0, 0, 0), match.group(1)
+            break
+    if key is None:
+        for pattern in EPILOGUE_PATTERNS:
+            match = re.match(pattern, name)
+            if match:
+                key, rest = (2, 0, 0), match.group(1)
+                break
+    if key is None:
+        for pattern in CHAPTER_PATTERNS:
+            match = re.match(pattern, name)
+            if match:
+                key, rest = (1, int(match.group(1)), 0), match.group(2)
+                break
+    if key is None:
+        match = re.match(CHAPTER_CN_PATTERN, name)
+        if match:
+            number = textstats.chinese_number(match.group(1))
+            if number:
+                key, rest = (1, number, 0), match.group(2)
+    if key is None:
+        for pattern in INTERLUDE_PATTERNS:
+            match = re.match(pattern, name)
             if match:
                 key, rest = (1, int(match.group(1)), 1), match.group(2)
-            else:
-                match = re.match(r"^epilogue(.*)$", name)
-                if not match:
-                    return None
-                key, rest = (2, 0, 0), match.group(1)
-    rest = re.sub(r"[()]", " ", rest).strip(" \t_.-")
+                break
+    if key is None:
+        match = re.match(INTERLUDE_CN_PATTERN, name)
+        if match:
+            number = textstats.chinese_number(match.group(1))
+            if number:
+                key, rest = (1, number, 1), match.group(2)
+    if key is None:
+        return None
+    rest = re.sub(r"[()]", " ", rest).strip(" \t_.-\u3000·")
     return "retired" if RETIRED.match(rest) else key
+
+
+def canonical_stem(stem):
+    """The ASCII file stem for a chapter key: 第一章.md -> Chapter01.md."""
+    key = chapter_key(stem)
+    if key is None or key == "retired":
+        return stem
+    section, number, order = key
+    if section == 0:
+        return "Prologue"
+    if section == 2:
+        return "Epilogue"
+    return f"Interlude{number:02d}" if order else f"Chapter{number:02d}"
 
 
 def label(key):
@@ -182,8 +227,8 @@ def book_chapters():
         found[key] = path
     if unreadable:
         raise BookError("These chapter file names are not recognised: " + ", ".join(unreadable) +
-                        ". Rename them to Chapter01.md, Prologue.md, Interlude01.md or Epilogue.md."
-                        " Chapter file names stay in ASCII so every script reads them the same way.")
+                        ". Use names like Chapter01.md / 第一章.md, Prologue.md / 序章.md,"
+                        " Interlude01.md / 间章01.md, or Epilogue.md / 尾声.md.")
     return dict(sorted(found.items()))
 
 
@@ -961,14 +1006,34 @@ STATUS_CORE_FILES = (
 )
 
 
+def outline_candidates(chapter_path):
+    folder = PROJECT / "Outlines" / "Chapter_Outlines"
+    names = [chapter_path.stem + "_Outline.md"]
+    ascii_name = canonical_stem(chapter_path.stem) + "_Outline.md"
+    if ascii_name not in names:
+        names.append(ascii_name)
+    return [folder / name for name in names]
+
+
 def outline_path(chapter_path):
-    return PROJECT / "Outlines" / "Chapter_Outlines" / (chapter_path.stem + "_Outline.md")
+    candidates = outline_candidates(chapter_path)
+    return next((path for path in candidates if path.is_file()), candidates[0])
 
 
 def summary_path(chapter_path):
-    stem = chapter_path.stem.lower()
-    match = re.match(r"^chapter[\s_.-]*0*(\d+)$", stem)
-    name = "chapter-%03d.md" % int(match.group(1)) if match else stem + ".md"
+    key = chapter_key(chapter_path.stem)
+    if key is not None and key != "retired":
+        section, number, order = key
+        if section == 0:
+            name = "prologue.md"
+        elif section == 2:
+            name = "epilogue.md"
+        elif order:
+            name = "interlude-%03d.md" % number
+        else:
+            name = "chapter-%03d.md" % number
+    else:
+        name = canonical_stem(chapter_path.stem) + ".md"
     return PROJECT / "Summaries" / name
 
 
@@ -984,7 +1049,7 @@ def command_status(args):
         units = sum(word_count(item.text) for item in parse_prose(read_text(path)))
         total += units
         flags = []
-        if not outline_path(path).is_file():
+        if not any(candidate.is_file() for candidate in outline_candidates(path)):
             flags.append("缺大纲" if chinese else "missing outline")
         summary = summary_path(path)
         if not summary.is_file():

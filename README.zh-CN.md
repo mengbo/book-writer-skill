@@ -88,7 +88,7 @@ python3 book-memory-bank/Production/Scripts/book.py doctor
 
 ```text
 你的书/
-├── Chapters/          正文，文件名用英文：Chapter01.md、Prologue.md、Epilogue.md
+├── Chapters/          正文，一章一文件：第一章.md 或 Chapter01.md 都行（序章.md、间章01.md、尾声.md）
 ├── Outlines/          故事与章节大纲
 ├── Research/          资料与连续性报告
 ├── Revisions/         自动快照
